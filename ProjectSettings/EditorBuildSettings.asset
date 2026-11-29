@@ -4,7 +4,15 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Mapa/Scenes/MapaBilbao.unity
+    guid: 101700f39ed4f8547b63cd01a11d75a8
+  - enabled: 1
+    path: Assets/Coche/Scenes/Coche.unity
+    guid: 53fd6ea1bb8a745419216d64df2383aa
   m_configObjects:
+    Unity.XR.Oculus.Settings: {fileID: 11400000, guid: 13fe3d1a4148b6c4a937901335fdc857,
+      type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 0da877a05f8ed374eaed8f7bfc76e7b2,
       type: 2}
