@@ -1,0 +1,29 @@
+MAPA DE BILBAO EN VRCHAT
+========================
+
+Escena del mundo (la que se sube a VRChat): Assets/Scenes/Bilbao.unity
+  = el mapa + el coche de Assets/Coche (sin tocarlo) + VRCWorld + la contrarreloj.
+
+El mapa viene del proyecto de Unity 6 (NoloSeNiyo, Unity 6 + URP), pasado a Unity 2022 + Built-in:
+  Assets/Mapa/Prefabs/Mapa Bilbao.prefab   todo el mapa en un bloque (doble clic para editarlo)
+  Assets/Mapa/Models/MapaBilbao/           el FBX de CityEngine con sus texturas (mismo que antes, version nueva)
+  Assets/Mapa/Bilbao/                      terreno, edificios separados, ria (muros + agua), fuente, estatua,
+                                           arcos de la contrarreloj, musica y sonidos, materiales
+  Assets/Mapa/Scripts/Contrarreloj.cs      contrarreloj en UdonSharp (cuenta cuando conduces el coche)
+  Assets/Mapa/Editor/ImportarMapaBilbao.cs monta la escena principal
+  Assets/Mapa/Editor/MapaBilbaoModelo.cs   al importar el FBX esconde el suelo original de CityEngine
+                                           (lo sustituye el Terrain; si se ve, tapa calles y ria)
+
+Shaders propios reescritos para Built-in (mismas propiedades que los de URP):
+  Ria/AguaRia.shader, Estatua/BillboardFoto.shader, Terreno/TerrainLitBordeSuave.shader (borde suave de la ria)
+
+Todo el mapa esta en la capa Environment (es la que pisa el coche) y marcado como estatico,
+menos la estatua (gira hacia la camara) y los arcos (se encienden y apagan).
+
+Volver a traer el mapa despues de cambiarlo en Unity 6:
+  1. En Unity 6: Tools > Bilbao > Exportar el mapa para VRChat
+  2. Copiar los archivos aqui (mismo reparto de carpetas)
+  3. Aqui: Bilbao > Mapa > Rehacer escena principal (mapa de Unity 6 + coche)
+
+OJO: no usar "Bilbao > Mapa > Reconstruir mapa Bilbao" (el asistente de antes): cambia los ajustes del
+FBX y los edificios se quedan sin materiales. Assets/Mapa/Scenes/MapaBilbao.unity es el montaje anterior.
