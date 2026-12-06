@@ -1,3 +1,4 @@
+
 // Contrarreloj por Bilbao: version VRChat (UdonSharp) de la contrarreloj del proyecto de Unity 6.
 // Cada jugador corre la suya (no se sincroniza nada) y solo cuenta mientras conduce el coche.
 //
@@ -9,6 +10,12 @@
 // Los arcos se pueden mover, girar, duplicar o borrar en el prefab del mapa: el radio del arco es su
 // escala y se cruza en el sentido de su eje Z (flecha azul). Al pasar por cada arco suena el "turin".
 // El mejor tiempo lo guarda VRChat para cada jugador. Teclas (escritorio): T = coche a la salida.
+//
+// MODO EXPLORACION:
+// Se puede activar desde el objeto PuntoExplorar.
+// Al activarlo se ocultan los arcos y se desactiva la contrarreloj.
+// El coche sigue funcionando con el mismo ArcadeCarController.
+
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
@@ -69,6 +76,11 @@ public class Contrarreloj : UdonSharpBehaviour
     private Color colorNormal;
     private Color colorMeta;
 
+    // Modo de juego
+    // false = Contrarreloj
+    // true = Exploracion
+    private bool modoExploracion = false;
+
     void Start()
     {
         colorNormal = Color.white;
@@ -118,6 +130,57 @@ public class Contrarreloj : UdonSharpBehaviour
         if (PlayerData.TryGetFloat(player, claveMejor, out m)) mejor = m;
     }
 
+    // -------------------------------------------------------------
+    // CAMBIO DE MODOS
+    // -------------------------------------------------------------
+
+    // Activar modo Exploracion desde PuntoExplorar.
+    public void ActivarExploracion()
+    {
+        modoExploracion = true;
+
+        estado = Esperando;
+        tiempo = 0f;
+        siguiente = 0;
+        record = false;
+        hayPosAnterior = false;
+
+        if (musica != null)
+            musica.Stop();
+
+        fundido = -1f;
+
+        if (marcador != null)
+            marcador.gameObject.SetActive(false);
+
+        MostrarArcos();
+    }
+
+    // Activar modo Contrarreloj.
+    public void ActivarContrarreloj()
+    {
+        modoExploracion = false;
+
+        estado = Esperando;
+        tiempo = 0f;
+        siguiente = 0;
+        record = false;
+        hayPosAnterior = false;
+
+        if (musica != null)
+            musica.Stop();
+
+        fundido = -1f;
+
+        MostrarArcos();
+    }
+
+    // Consultar si el jugador esta en Exploracion.
+    public bool EstaEnExploracion()
+    {
+        return modoExploracion;
+    }
+
     void Update()
     {
         VRCPlayerApi yo = Networking.LocalPlayer;
@@ -130,9 +193,10 @@ public class Contrarreloj : UdonSharpBehaviour
             hayPosAnterior = false;
         }
 
-        if (conduciendo && Input.GetKeyDown(KeyCode.T)) CocheALaSalida();
+        if (!modoExploracion && conduciendo && Input.GetKeyDown(KeyCode.T))
+            CocheALaSalida();
 
-        if (conduciendo && salida != null && meta != null)
+        if (!modoExploracion && conduciendo && salida != null && meta != null)
         {
             Vector3 p = coche.body != null ? coche.body.position : coche.transform.position;
             if (hayPosAnterior)
@@ -222,10 +286,29 @@ public class Contrarreloj : UdonSharpBehaviour
     void MostrarArcos()
     {
         bool corriendo = estado == Corriendo;
+
+        // En Exploracion se ocultan todos los arcos.
+        if (modoExploracion)
+        {
+            if (rendSalida != null) rendSalida.enabled = false;
+
+            for (int i = 0; i < numArcos; i++)
+                if (rendArcos[i] != null)
+                    rendArcos[i].enabled = false;
+
+            if (rendMeta != null) rendMeta.enabled = false;
+
+            return;
+        }
+
         if (rendSalida != null) rendSalida.enabled = !corriendo;
+
         for (int i = 0; i < numArcos; i++)
-            rendArcos[i].enabled = corriendo && i >= siguiente && i < siguiente + arcosVisibles;
-        if (rendMeta != null) rendMeta.enabled = corriendo && numArcos - siguiente < arcosVisibles;
+            if (rendArcos[i] != null)
+                rendArcos[i].enabled = corriendo && i >= siguiente && i < siguiente + arcosVisibles;
+
+        if (rendMeta != null)
+            rendMeta.enabled = corriendo && numArcos - siguiente < arcosVisibles;
     }
 
     void Llegar()
@@ -287,8 +370,12 @@ public class Contrarreloj : UdonSharpBehaviour
     public override void PostLateUpdate()
     {
         if (marcador == null) return;
-        bool ver = conduciendo || estado == Corriendo;
-        if (marcador.gameObject.activeSelf != ver) marcador.gameObject.SetActive(ver);
+
+        bool ver = !modoExploracion && (conduciendo || estado == Corriendo);
+
+        if (marcador.gameObject.activeSelf != ver)
+            marcador.gameObject.SetActive(ver);
+
         if (!ver) return;
 
         VRCPlayerApi yo = Networking.LocalPlayer;

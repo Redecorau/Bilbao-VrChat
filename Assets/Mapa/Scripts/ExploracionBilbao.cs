@@ -1,0 +1,141 @@
+﻿
+using UnityEngine.UI;
+using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+
+[UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+public class ExploracionBilbao : UdonSharpBehaviour
+{
+    [Header("Sistema de modos")]
+    public Contrarreloj contrarreloj;
+
+    [Header("Coleccionables")]
+    public MonedaExploracion[] monedas;
+
+    [Header("Baldosas de informacion")]
+    public GameObject[] baldosas;
+
+    [Header("Contador")]
+    public Text contadorMonedas;
+
+    private int monedasRecogidas = 0;
+    private bool exploracionActiva = false;
+
+    private void Start()
+    {
+        exploracionActiva = false;
+        monedasRecogidas = 0;
+
+        ActualizarContador();
+        DesactivarMonedas();
+        DesactivarBaldosas();
+
+        Debug.Log("Exploracion iniciada: monedas y baldosas ocultas");
+    }
+
+    public override void Interact()
+    {
+        if (contrarreloj == null)
+        {
+            Debug.LogError("Falta asignar Contrarreloj en ExploracionBilbao");
+            return;
+        }
+
+        if (!exploracionActiva)
+        {
+            monedasRecogidas = 0;
+            ActualizarContador();
+
+            contrarreloj.ActivarExploracion();
+            exploracionActiva = true;
+
+            ActivarMonedas();
+            ActivarBaldosas();
+
+            Debug.Log("Modo Exploracion activado");
+        }
+        else
+        {
+            contrarreloj.ActivarContrarreloj();
+            exploracionActiva = false;
+
+            DesactivarMonedas();
+            DesactivarBaldosas();
+
+            Debug.Log("Modo Exploracion desactivado");
+        }
+    }
+
+    public bool EstaExplorando()
+    {
+        return exploracionActiva;
+    }
+
+    public void SumarMoneda()
+    {
+        if (!exploracionActiva)
+            return;
+
+        monedasRecogidas++;
+        ActualizarContador();
+
+        Debug.Log("Monedas recogidas: " + monedasRecogidas);
+    }
+
+    private void ActualizarContador()
+    {
+        if (contadorMonedas != null)
+        {
+            contadorMonedas.text = "Monedas: " + monedasRecogidas;
+        }
+    }
+
+    private void ActivarMonedas()
+    {
+        if (monedas == null)
+            return;
+
+        for (int i = 0; i < monedas.Length; i++)
+        {
+            if (monedas[i] != null)
+                monedas[i].ActivarMoneda();
+        }
+    }
+
+    private void DesactivarMonedas()
+    {
+        if (monedas == null)
+            return;
+
+        for (int i = 0; i < monedas.Length; i++)
+        {
+            if (monedas[i] != null)
+                monedas[i].DesactivarMoneda();
+        }
+    }
+
+    private void ActivarBaldosas()
+    {
+        if (baldosas == null)
+            return;
+
+        for (int i = 0; i < baldosas.Length; i++)
+        {
+            if (baldosas[i] != null)
+                baldosas[i].SetActive(true);
+        }
+    }
+
+    private void DesactivarBaldosas()
+    {
+        if (baldosas == null)
+            return;
+
+        for (int i = 0; i < baldosas.Length; i++)
+        {
+            if (baldosas[i] != null)
+                baldosas[i].SetActive(false);
+        }
+    }
+}
