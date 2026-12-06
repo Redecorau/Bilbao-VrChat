@@ -4,6 +4,7 @@ using UdonSharp;
 using TMPro;
 using VRC.SDKBase;
 
+
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
 public class ExploracionBilbao : UdonSharpBehaviour
 {
@@ -24,7 +25,12 @@ public class ExploracionBilbao : UdonSharpBehaviour
 
     private int monedasRecogidas = 0;
     private bool exploracionActiva = false;
+    public float velocidad = 80f;
 
+    private void Update()
+    {
+        transform.Rotate(Vector3.up * velocidad * Time.deltaTime);
+    }
     private void Start()
     {
         exploracionActiva = false;
