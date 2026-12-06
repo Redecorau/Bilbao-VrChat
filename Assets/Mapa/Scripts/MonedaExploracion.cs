@@ -13,11 +13,12 @@ public class MonedaExploracion : UdonSharpBehaviour
     [Header("Sistema de exploracion")]
     public ExploracionBilbao exploracion;
 
+    [Header("Sonido compartido")]
+    public AudioSource audioMonedas;
+    public AudioClip sonidoRecoger;
+
     private bool recogida = false;
-
     public float velocidad = 150f;
-
-
     public void ActivarMoneda()
     {
         recogida = false;
@@ -31,6 +32,7 @@ public class MonedaExploracion : UdonSharpBehaviour
 
     private void Update()
     {
+
         transform.Rotate(Vector3.right * velocidad * Time.deltaTime);
 
         if (recogida || !gameObject.activeSelf || coche == null)
@@ -46,9 +48,10 @@ public class MonedaExploracion : UdonSharpBehaviour
             recogida = true;
 
             if (exploracion != null)
-            {
                 exploracion.SumarMoneda();
-            }
+
+            if (audioMonedas != null && sonidoRecoger != null)
+                audioMonedas.PlayOneShot(sonidoRecoger);
 
             gameObject.SetActive(false);
 

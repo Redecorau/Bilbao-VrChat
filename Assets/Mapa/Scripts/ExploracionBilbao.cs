@@ -1,7 +1,7 @@
 ﻿
-using UnityEngine.UI;
-using UdonSharp;
 using UnityEngine;
+using UdonSharp;
+using TMPro;
 using VRC.SDKBase;
 
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -17,7 +17,10 @@ public class ExploracionBilbao : UdonSharpBehaviour
     public GameObject[] baldosas;
 
     [Header("Contador")]
-    public Text contadorMonedas;
+    public TextMeshProUGUI contadorMonedas;
+
+    [Header("Musica de exploracion")]
+    public AudioSource musicaExploracion;
 
     private int monedasRecogidas = 0;
     private bool exploracionActiva = false;
@@ -31,7 +34,10 @@ public class ExploracionBilbao : UdonSharpBehaviour
         DesactivarMonedas();
         DesactivarBaldosas();
 
-        Debug.Log("Exploracion iniciada: monedas y baldosas ocultas");
+        if (contadorMonedas != null)
+            contadorMonedas.gameObject.SetActive(false);
+
+        Debug.Log("Exploracion iniciada");
     }
 
     public override void Interact()
@@ -44,6 +50,9 @@ public class ExploracionBilbao : UdonSharpBehaviour
 
         if (!exploracionActiva)
         {
+            if (musicaExploracion != null)
+                musicaExploracion.Play();
+
             monedasRecogidas = 0;
             ActualizarContador();
 
@@ -53,15 +62,24 @@ public class ExploracionBilbao : UdonSharpBehaviour
             ActivarMonedas();
             ActivarBaldosas();
 
+            if (contadorMonedas != null)
+                contadorMonedas.gameObject.SetActive(true);
+
             Debug.Log("Modo Exploracion activado");
         }
         else
         {
+            if (musicaExploracion != null)
+                musicaExploracion.Stop();
+
             contrarreloj.ActivarContrarreloj();
             exploracionActiva = false;
 
             DesactivarMonedas();
             DesactivarBaldosas();
+
+            if (contadorMonedas != null)
+                contadorMonedas.gameObject.SetActive(false);
 
             Debug.Log("Modo Exploracion desactivado");
         }
