@@ -20,10 +20,15 @@ Shaders propios reescritos para Built-in (mismas propiedades que los de URP):
 Todo el mapa esta en la capa Environment (es la que pisa el coche) y marcado como estatico,
 menos la estatua (gira hacia la camara) y los arcos (se encienden y apagan).
 
-Volver a traer el mapa despues de cambiarlo en Unity 6:
+Volver a traer el mapa despues de cambiarlo en Unity 6 (desde el 6-dic, la escena principal ya lleva cosas de
+los companeros: modo exploracion, monedas, cubo de modos...):
   1. En Unity 6: Tools > Bilbao > Exportar el mapa para VRChat
-  2. Copiar los archivos aqui (mismo reparto de carpetas)
-  3. Aqui: Bilbao > Mapa > Rehacer escena principal (mapa de Unity 6 + coche)
+  2. Copiar los archivos aqui con NoloSeNiyo/Tools/actualizar_vrchat.py (conserva GUID y fileID, asi la escena sigue
+     enlazada al mapa, y no pisa lo que haya cambiado otro)
+  3. Aqui: Bilbao > Mapa > Actualizar solo el mapa (sin tocar la escena)
+  NO usar "Bilbao > Mapa > Rehacer escena principal": crea la escena de cero y se perderia todo lo de los companeros.
+  Comprobacion en batch: -executeMethod ImportarMapaBilbao.Comprobar (mapa enlazado y recorrido de la contrarreloj);
+  fotos: Assets/Mapa/Editor/FotosMapa.cs.
 
 OJO: no usar "Bilbao > Mapa > Reconstruir mapa Bilbao" (el asistente de antes): cambia los ajustes del
 FBX y los edificios se quedan sin materiales. Assets/Mapa/Scenes/MapaBilbao.unity es el montaje anterior.

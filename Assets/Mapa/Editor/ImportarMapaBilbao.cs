@@ -35,6 +35,8 @@ public static class ImportarMapaBilbao
     const string CarpetaTerreno = "Assets/Mapa/Bilbao/Terreno";
     const string DatosTerrenoViejo = CarpetaTerreno + "/BilbaoTerrainData.asset";   // de una pieza: 141 MB, ya no se usa
     const string CarpetaTrozos = CarpetaTerreno + "/Trozos";
+    // huella del terreno del ultimo export que se puso (si no cambia, ActualizarMapa no toca el terreno)
+    const string ArchivoHuella = CarpetaTrozos + "/.export_del_terreno.txt";
     const int Partes = 2;   // el terreno va en 2 x 2 trozos de ~35 MB: GitHub no admite archivos de mas de 100 MB
     const string MaterialTerreno = CarpetaTerreno + "/TerrainBordeSuave.mat";
     const string MaterialMarcador = "Assets/Mapa/Bilbao/Contrarreloj/UIEncima.mat";
@@ -103,6 +105,77 @@ public static class ImportarMapaBilbao
         Hacer();
     }
 
+    // Solo el mapa (despues de copiar un export nuevo con Tools/actualizar_vrchat.py de NoloSeNiyo): rehace los
+    // trozos del terreno y deja el prefab listo, SIN tocar la escena (la escena principal ya lleva cosas de los
+    // companeros: modo exploracion, monedas...). Batch: -executeMethod ImportarMapaBilbao.ActualizarMapa
+    [MenuItem("Bilbao/Mapa/Actualizar solo el mapa (sin tocar la escena)")]
+    public static void ActualizarMapaMenu()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        try
+        {
+            ActualizarMapa();
+            EditorUtility.DisplayDialog("Mapa", "Mapa actualizado (la escena no se ha tocado)", "OK");
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            EditorUtility.DisplayDialog("No se pudo actualizar el mapa", e.Message, "Cerrar");
+        }
+    }
+
+    public static void ActualizarMapa()
+    {
+        AssetDatabase.Refresh();
+        string jt = Path.Combine(CarpetaExport, "Terreno", "terreno.json");
+        if (!File.Exists(jt)) throw new Exception("No encuentro el export del mapa en " + CarpetaExport);
+        InfoTerreno it = JsonUtility.FromJson<InfoTerreno>(File.ReadAllText(jt));
+        // El terreno se pinta tambien aqui a mano: si el de NoloSeNiyo no ha cambiado (p. ej. solo cambian edificios)
+        // no se toca. Si ha cambiado, se guarda antes una copia y CrearTrozos conserva las capas puestas a mano.
+        string huella = HuellaTerreno();
+        TerrainData[,] trozos = File.Exists(ArchivoHuella) && File.ReadAllText(ArchivoHuella).Trim() == huella ? TrozosQueHay() : null;
+        if (trozos != null)
+            Debug.Log("[ImportarMapaBilbao] El terreno del export no ha cambiado: no se toca (se conserva lo pintado aqui)");
+        else
+        {
+            CopiaTerreno();
+            trozos = CrearTrozos(it);
+            File.WriteAllText(ArchivoHuella, huella);
+        }
+        PrepararMateriales();
+        ArreglarPrefab(trozos, it);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[ImportarMapaBilbao] Mapa actualizado sin tocar la escena");
+    }
+
+    // Comprobacion en batch: abre la escena principal y mira que el mapa y la contrarreloj siguen enlazados
+    public static void Comprobar()
+    {
+        Scene escena = EditorSceneManager.OpenScene(EscenaPrincipal, OpenSceneMode.Single);
+        int malos = 0;
+        foreach (GameObject r in escena.GetRootGameObjects())
+        {
+            if (r.name == "Mapa Bilbao")
+            {
+                var origen = PrefabUtility.GetCorrespondingObjectFromSource(r);
+                Debug.Log("[Comprobar] Mapa Bilbao: prefab " + (origen != null ? AssetDatabase.GetAssetPath(origen) : "PERDIDO") +
+                          ", hijos " + r.transform.childCount + ", contrarreloj " + (r.transform.Find("Contrarreloj") != null));
+                if (origen == null) malos++;
+            }
+            foreach (var mb in r.GetComponentsInChildren<MonoBehaviour>(true))
+                if (mb == null) { malos++; Debug.LogWarning("[Comprobar] script perdido en " + r.name); }
+        }
+        foreach (var c in UnityEngine.Object.FindObjectsOfType<Contrarreloj>(true))
+        {
+            var so = new SerializedObject(c);
+            var rec = so.FindProperty("recorrido");
+            bool ok = rec != null && rec.objectReferenceValue != null;
+            Debug.Log("[Comprobar] Contrarreloj en " + c.gameObject.name + ": recorrido " + (ok ? rec.objectReferenceValue.name : "VACIO"));
+            if (!ok) malos++;
+        }
+        Debug.Log("[Comprobar] " + (malos == 0 ? "todo bien" : malos + " problemas"));
+    }
+
     static void Hacer()
     {
         AssetDatabase.Refresh();
@@ -122,6 +195,47 @@ public static class ImportarMapaBilbao
     }
 
     // ------------------------------------------------------------------ terreno
+    static string HuellaTerreno()
+    {
+        string dir = Path.Combine(CarpetaExport, "Terreno");
+        using (var md5 = System.Security.Cryptography.MD5.Create())
+        {
+            foreach (string f in new[] { "terreno.json", "alturas.f32", "pintura.u8", "huecos.u8" })
+            {
+                byte[] b = File.ReadAllBytes(Path.Combine(dir, f));
+                md5.TransformBlock(b, 0, b.Length, null, 0);
+            }
+            md5.TransformFinalBlock(new byte[0], 0, 0);
+            return BitConverter.ToString(md5.Hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    static TerrainData[,] TrozosQueHay()
+    {
+        var res = new TerrainData[Partes, Partes];
+        for (int tz = 0; tz < Partes; tz++)
+            for (int tx = 0; tx < Partes; tx++)
+            {
+                res[tx, tz] = AssetDatabase.LoadAssetAtPath<TerrainData>(CarpetaTrozos + "/Terreno_" + tx + "_" + tz + ".asset");
+                if (res[tx, tz] == null) return null;
+            }
+        return res;
+    }
+
+    // copia de los trozos (con lo pintado) en Downloads/eder/_copias_terreno_vrchat/<fecha>; se guardan las 3 ultimas
+    static void CopiaTerreno()
+    {
+        string origen = Path.GetFullPath(CarpetaTrozos);
+        if (!Directory.Exists(origen)) return;
+        string raiz = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "_copias_terreno_vrchat"));
+        string destino = Path.Combine(raiz, DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+        Directory.CreateDirectory(destino);
+        foreach (string f in Directory.GetFiles(origen)) File.Copy(f, Path.Combine(destino, Path.GetFileName(f)), true);
+        var viejas = Directory.GetDirectories(raiz).OrderBy(d => d).ToList();
+        for (int i = 0; i < viejas.Count - 3; i++) Directory.Delete(viejas[i], true);
+        Debug.Log("[ImportarMapaBilbao] Copia del terreno antes de cambiarlo: " + destino);
+    }
+
     static TerrainData[,] CrearTrozos(InfoTerreno it)
     {
         string dir = Path.Combine(CarpetaExport, "Terreno");
@@ -153,6 +267,27 @@ public static class ImportarMapaBilbao
                 string ruta = CarpetaTrozos + "/Terreno_" + tx + "_" + tz + ".asset";
                 TerrainData td = AssetDatabase.LoadAssetAtPath<TerrainData>(ruta);
                 bool nuevo = td == null;
+                // capas puestas a mano en este trozo (las que no son de Trozos/): se conservan con lo pintado con ellas
+                var extra = new List<TerrainLayer>();
+                float[,,] pintadoExtra = null;
+                if (!nuevo && td.alphamapResolution == at && td.terrainLayers != null)
+                {
+                    TerrainLayer[] viejas = td.terrainLayers;
+                    var idx = new List<int>();
+                    for (int k = 0; k < viejas.Length; k++)
+                        if (viejas[k] != null && !AssetDatabase.GetAssetPath(viejas[k]).StartsWith(CarpetaTrozos + "/")) idx.Add(k);
+                    if (idx.Count > 0)
+                    {
+                        float[,,] todo = td.GetAlphamaps(0, 0, at, at);
+                        pintadoExtra = new float[at, at, idx.Count];
+                        for (int j = 0; j < at; j++)
+                            for (int i = 0; i < at; i++)
+                                for (int e = 0; e < idx.Count; e++)
+                                    pintadoExtra[j, i, e] = todo[j, i, idx[e]];
+                        foreach (int k in idx) extra.Add(viejas[k]);
+                        Debug.Log("[ImportarMapaBilbao] Terreno_" + tx + "_" + tz + ": se conservan " + idx.Count + " capas puestas a mano");
+                    }
+                }
                 if (nuevo)
                 {
                     // se guarda ya como archivo: si se rellena antes, Unity pierde la pintura al guardarlo
@@ -173,13 +308,19 @@ public static class ImportarMapaBilbao
                 td.baseMapResolution = it.resBase > 0 ? it.resBase : 1024;
                 // cada trozo lleva sus capas con el desplazamiento del trozo (la foto cubre el mapa entero de una vez)
                 var desp = new Vector2(tx * it.tamano.x / Partes, tz * it.tamano.z / Partes);
-                td.terrainLayers = capasBase.Select(b => CapaTrozo(b, desp, tx, tz)).ToArray();
-                var a = new float[at, at, nl];
+                td.terrainLayers = capasBase.Select(b => CapaTrozo(b, desp, tx, tz)).Concat(extra).ToArray();
+                int ne = extra.Count;
+                var a = new float[at, at, nl + ne];
                 int ai0 = tx * at, aj0 = tz * at;
                 for (int j = 0; j < at; j++)
                     for (int i = 0; i < at; i++)
+                    {
+                        float suma = 0f;
+                        for (int e = 0; e < ne; e++) { a[j, i, nl + e] = pintadoExtra[j, i, e]; suma += pintadoExtra[j, i, e]; }
+                        float resto = Mathf.Clamp01(1f - suma);
                         for (int l = 0; l < nl; l++)
-                            a[j, i, l] = pintura[((long)(aj0 + j) * ar + ai0 + i) * nl + l] / 255f;
+                            a[j, i, l] = pintura[((long)(aj0 + j) * ar + ai0 + i) * nl + l] / 255f * resto;
+                    }
                 td.SetAlphamaps(0, 0, a);
 
                 var hh = new bool[ot, ot];
@@ -321,7 +462,11 @@ public static class ImportarMapaBilbao
             {
                 GameObject g = t.gameObject;
                 bool esContrarreloj = cr != null && (t == cr || t.IsChildOf(cr));
-                bool esEstatua = g.name == "Estatua" || (t.parent != null && t.parent.name == "Estatua");
+                // sin estatico: las fotos que giran hacia la camara (shader BillboardFoto) y las paredes de campo de fuerza
+                // (su shader usa la escala de cada pared): el batching estatico las juntaria y lo perderian
+                bool esEstatua = false;
+                for (Transform p = t; p != null && p != raiz.transform; p = p.parent)
+                    if (p.name == "Estatua" || p.name == "Sagrado Corazon" || p.name == "Escultura de acero" || p.name == "Paredes del mapa") { esEstatua = true; break; }
                 g.layer = esContrarreloj ? 0 : entorno;
                 GameObjectUtility.SetStaticEditorFlags(g, esContrarreloj || esEstatua ? 0 : estaticos);
             }

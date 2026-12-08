@@ -1,21 +1,17 @@
-
-// Contrarreloj por Bilbao: version VRChat (UdonSharp) de la contrarreloj del proyecto de Unity 6.
+// Contrarreloj por Bilbao: version VRChat (UdonSharp) de la contrarreloj del proyecto de Unity 6 (NoloSeNiyo).
 // Cada jugador corre la suya (no se sincroniza nada) y solo cuenta mientras conduce el coche.
 //
 // 'recorrido' es el objeto "Contrarreloj" del mapa; sus hijos son el recorrido, en orden:
 //   "PuntoDeSalida"  donde se deja el coche con la tecla T
-//   "Salida"         arco de salida: al cruzarlo arranca el cronometro y la musica
+//   "Salida"         arco de salida; debajo esta el circulo rojo ('circulo'): quedarse 'segundosEnCirculo'
+//                    dentro con el coche (da igual si se mueve) arranca el cronometro y la musica
 //   "Arco 01"...     arcos guia del camino (se ven solo los 'arcosVisibles' siguientes)
-//   "Meta"           arco de meta: al cruzarlo se para el cronometro
+//   "Meta"           arco de meta: al cruzarlo se para el cronometro; el tiempo se ve 'segundosResultado' y se quita
 // Los arcos se pueden mover, girar, duplicar o borrar en el prefab del mapa: el radio del arco es su
 // escala y se cruza en el sentido de su eje Z (flecha azul). Al pasar por cada arco suena el "turin".
 // El mejor tiempo lo guarda VRChat para cada jugador. Teclas (escritorio): T = coche a la salida.
-//
-// MODO EXPLORACION:
-// Se puede activar desde el objeto PuntoExplorar.
-// Al activarlo se ocultan los arcos y se desactiva la contrarreloj.
-// El coche sigue funcionando con el mismo ArcadeCarController.
-
+// Modos (los elige el menu, PanelesBilbao): Activar(true) = modo ludico (arcos, circulo y marcador);
+// Activar(false) = modo aprendizaje (nada de la contrarreloj).
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
@@ -32,6 +28,14 @@ public class Contrarreloj : UdonSharpBehaviour
     public int arcosVisibles = 2;
     [Tooltip("Altura del pivote del coche (centro del chasis) sobre el asfalto al dejarlo en la salida")]
     public float alturaCoche = 0.85f;
+
+    [Header("Salida: circulo rojo")]
+    [Tooltip("Malla plana bajo el arco de salida (la pone Bilbao > Juego > Montar en la escena)")]
+    public Renderer circulo;
+    public float radioCirculo = 6.8f;
+    public float segundosEnCirculo = 5f;
+    [Tooltip("Segundos que se ve el tiempo final al llegar; luego se quita")]
+    public float segundosResultado = 5f;
 
     [Header("Musica y sonido")]
     public AudioSource musica;
@@ -76,10 +80,11 @@ public class Contrarreloj : UdonSharpBehaviour
     private Color colorNormal;
     private Color colorMeta;
 
-    // Modo de juego
-    // false = Contrarreloj
-    // true = Exploracion
-    private bool modoExploracion = false;
+    private bool activo = true;          // modo ludico
+    private float dentro = -1f;          // segundos dentro del circulo (-1 = fuera)
+    private float resultadoHasta;        // hasta cuando se ve el tiempo final
+    private Material matCirculo;
+    private Color colorCirculo;
 
     void Start()
     {
@@ -90,6 +95,11 @@ public class Contrarreloj : UdonSharpBehaviour
         {
             musica.playOnAwake = false;
             musica.loop = true;
+        }
+        if (circulo != null)
+        {
+            matCirculo = circulo.material;
+            colorCirculo = matCirculo.color;
         }
         estado = Esperando;
         MostrarArcos();
@@ -130,57 +140,27 @@ public class Contrarreloj : UdonSharpBehaviour
         if (PlayerData.TryGetFloat(player, claveMejor, out m)) mejor = m;
     }
 
-    // -------------------------------------------------------------
-    // CAMBIO DE MODOS
-    // -------------------------------------------------------------
-
-    // Activar modo Exploracion desde PuntoExplorar.
-    public void ActivarExploracion()
+    // ------------------------------------------------------------------ modos (los llama PanelesBilbao)
+    public void Activar(bool si)
     {
-        modoExploracion = true;
-
+        activo = si;
         estado = Esperando;
         tiempo = 0f;
         siguiente = 0;
         record = false;
         hayPosAnterior = false;
-
-        if (musica != null)
-            musica.Stop();
-
+        dentro = -1f;
+        resultadoHasta = 0f;
+        if (musica != null) musica.Stop();
         fundido = -1f;
-
-        if (marcador != null)
-            marcador.gameObject.SetActive(false);
-
         MostrarArcos();
     }
 
-    // Activar modo Contrarreloj.
-    public void ActivarContrarreloj()
-    {
-        modoExploracion = false;
+    public bool EstaActiva() { return activo; }
 
-        estado = Esperando;
-        tiempo = 0f;
-        siguiente = 0;
-        record = false;
-        hayPosAnterior = false;
+    public bool EstaCorriendo() { return estado == Corriendo; }
 
-        if (musica != null)
-            musica.Stop();
-
-        fundido = -1f;
-
-        MostrarArcos();
-    }
-
-    // Consultar si el jugador esta en Exploracion.
-    public bool EstaEnExploracion()
-    {
-        return modoExploracion;
-    }
-
+    // ------------------------------------------------------------------ juego
     void Update()
     {
         VRCPlayerApi yo = Networking.LocalPlayer;
@@ -193,35 +173,41 @@ public class Contrarreloj : UdonSharpBehaviour
             hayPosAnterior = false;
         }
 
-        if (!modoExploracion && conduciendo && Input.GetKeyDown(KeyCode.T))
-            CocheALaSalida();
+        if (activo && conduciendo && Input.GetKeyDown(KeyCode.T)) CocheALaSalida();
 
-        if (!modoExploracion && conduciendo && salida != null && meta != null)
+        if (activo && conduciendo && meta != null)
         {
             Vector3 p = coche.body != null ? coche.body.position : coche.transform.position;
-            if (hayPosAnterior)
+            if (estado != Corriendo)
             {
-                // la salida solo cuenta cuando se ve (antes de empezar o despues de llegar)
-                if (estado != Corriendo)
+                // para salir hay que estar 'segundosEnCirculo' seguidos dentro del circulo rojo
+                if (EnCirculo(p))
                 {
-                    if (Cruza(salida, posAnterior, p)) Empezar();
-                }
-                else
-                {
-                    for (int j = siguiente; j < numArcos; j++)
+                    dentro = dentro < 0f ? 0f : dentro + Time.deltaTime;
+                    if (dentro >= segundosEnCirculo)
                     {
-                        if (Cruza(arcos[j], posAnterior, p))
-                        {
-                            MarcarPasados(j);
-                            break;
-                        }
+                        dentro = -1f;
+                        Empezar();
                     }
-                    if (Cruza(meta, posAnterior, p)) Llegar();
                 }
+                else dentro = -1f;
+            }
+            else if (hayPosAnterior)
+            {
+                for (int j = siguiente; j < numArcos; j++)
+                {
+                    if (Cruza(arcos[j], posAnterior, p))
+                    {
+                        MarcarPasados(j);
+                        break;
+                    }
+                }
+                if (Cruza(meta, posAnterior, p)) Llegar();
             }
             posAnterior = p;
             hayPosAnterior = true;
         }
+        else dentro = -1f;
 
         if (estado == Corriendo) tiempo = Time.time - t0;
 
@@ -235,6 +221,28 @@ public class Contrarreloj : UdonSharpBehaviour
                 fundido = -1f;
             }
         }
+
+        // el circulo se ve antes de salir (y despues de llegar) en modo ludico; late mientras se espera dentro
+        if (circulo != null)
+        {
+            bool ver = activo && estado != Corriendo;
+            if (circulo.enabled != ver) circulo.enabled = ver;
+            if (ver && matCirculo != null)
+            {
+                Color c = colorCirculo;
+                if (dentro >= 0f) c.a = colorCirculo.a * (0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 5f)));
+                matCirculo.color = c;
+            }
+        }
+    }
+
+    bool EnCirculo(Vector3 p)
+    {
+        if (circulo == null) return false;
+        Vector3 c = circulo.transform.position;
+        float dx = p.x - c.x;
+        float dz = p.z - c.z;
+        return dx * dx + dz * dz <= radioCirculo * radioCirculo && Mathf.Abs(p.y - c.y) < 6f;
     }
 
     // El coche pasa por el arco: cruza su plano (de -Z a +Z) por dentro de la boca del arco.
@@ -258,6 +266,7 @@ public class Contrarreloj : UdonSharpBehaviour
         record = false;
         siguiente = 0;
         fundido = -1f;
+        resultadoHasta = 0f;
         if (musica != null && musica.clip != null)
         {
             musica.Stop();
@@ -282,33 +291,16 @@ public class Contrarreloj : UdonSharpBehaviour
     }
 
     // Antes de empezar (y al llegar): solo la salida. Corriendo: los 'arcosVisibles' siguientes;
-    // cuando quedan menos arcos guia que eso, tambien la meta.
+    // cuando quedan menos arcos guia que eso, tambien la meta. En modo aprendizaje, ninguno.
     void MostrarArcos()
     {
         bool corriendo = estado == Corriendo;
-
-        // En Exploracion se ocultan todos los arcos.
-        if (modoExploracion)
-        {
-            if (rendSalida != null) rendSalida.enabled = false;
-
-            for (int i = 0; i < numArcos; i++)
-                if (rendArcos[i] != null)
-                    rendArcos[i].enabled = false;
-
-            if (rendMeta != null) rendMeta.enabled = false;
-
-            return;
-        }
-
-        if (rendSalida != null) rendSalida.enabled = !corriendo;
-
+        if (rendSalida != null) rendSalida.enabled = activo && !corriendo;
         for (int i = 0; i < numArcos; i++)
             if (rendArcos[i] != null)
-                rendArcos[i].enabled = corriendo && i >= siguiente && i < siguiente + arcosVisibles;
-
-        if (rendMeta != null)
-            rendMeta.enabled = corriendo && numArcos - siguiente < arcosVisibles;
+                rendArcos[i].enabled = activo && corriendo && i >= siguiente && i < siguiente + arcosVisibles;
+        if (rendMeta != null) rendMeta.enabled = activo && corriendo && numArcos - siguiente < arcosVisibles;
+        if (circulo != null) circulo.enabled = activo && !corriendo;
     }
 
     void Llegar()
@@ -323,6 +315,7 @@ public class Contrarreloj : UdonSharpBehaviour
             PlayerData.SetFloat(claveMejor, mejor);
         }
         fundido = 0f;
+        resultadoHasta = Time.time + segundosResultado;
     }
 
     // Tecla T: el coche vuelve a la salida (solo lo puede mover quien lo conduce).
@@ -355,6 +348,8 @@ public class Contrarreloj : UdonSharpBehaviour
         tiempo = 0f;
         siguiente = 0;
         record = false;
+        dentro = -1f;
+        resultadoHasta = 0f;
         if (musica != null) musica.Stop();
         fundido = -1f;
         MostrarArcos();
@@ -367,15 +362,14 @@ public class Contrarreloj : UdonSharpBehaviour
         return (cent / 6000).ToString("00") + ":" + ((cent / 100) % 60).ToString("00") + "." + (cent % 100).ToString("00");
     }
 
+    // Fuera de la carrera no se ve nada: solo la cuenta atras dentro del circulo, el cuadro de siempre mientras
+    // se corre y el tiempo final unos segundos al llegar.
     public override void PostLateUpdate()
     {
         if (marcador == null) return;
-
-        bool ver = !modoExploracion && (conduciendo || estado == Corriendo);
-
-        if (marcador.gameObject.activeSelf != ver)
-            marcador.gameObject.SetActive(ver);
-
+        bool esperandoDentro = estado != Corriendo && dentro >= 0f;
+        bool ver = activo && (estado == Corriendo || esperandoDentro || (estado == Terminado && Time.time < resultadoHasta));
+        if (marcador.gameObject.activeSelf != ver) marcador.gameObject.SetActive(ver);
         if (!ver) return;
 
         VRCPlayerApi yo = Networking.LocalPlayer;
@@ -384,19 +378,27 @@ public class Contrarreloj : UdonSharpBehaviour
         marcador.SetPositionAndRotation(cabeza.position + cabeza.rotation * marcadorDelante, cabeza.rotation);
 
         if (linea1 == null || linea2 == null || linea3 == null) return;
-        if (estado == Terminado)
-        {
-            linea1.color = colorMeta;
-            linea1.text = "META  " + Formato(tiempo);
-            linea2.text = record ? "¡NUEVO RECORD!" : (mejor > 0f ? "MEJOR  " + Formato(mejor) : "");
-            linea3.text = "T: volver a la salida";
-        }
-        else
+        if (estado == Corriendo)
         {
             linea1.color = colorNormal;
             linea1.text = "TIEMPO  " + Formato(tiempo);
             linea2.text = mejor > 0f ? "MEJOR  " + Formato(mejor) : "MEJOR  --:--.--";
-            linea3.text = estado == Esperando ? "Cruza el arco de SALIDA" : "Arcos " + siguiente + "/" + numArcos;
+            linea3.text = "Arcos " + siguiente + "/" + numArcos;
+        }
+        else if (esperandoDentro)
+        {
+            int quedan = Mathf.Max(1, Mathf.CeilToInt(segundosEnCirculo - dentro));
+            linea1.color = colorMeta;
+            linea1.text = "SALIDA EN " + quedan;
+            linea2.text = "Sigue dentro del círculo rojo...";
+            linea3.text = mejor > 0f ? "MEJOR  " + Formato(mejor) : "";
+        }
+        else
+        {
+            linea1.color = colorMeta;
+            linea1.text = "META  " + Formato(tiempo);
+            linea2.text = record ? "¡NUEVO RECORD!" : (mejor > 0f ? "MEJOR  " + Formato(mejor) : "");
+            linea3.text = "Vuelve al círculo rojo para repetir";
         }
     }
 }

@@ -127,14 +127,28 @@ public class ArcadeCarController : UdonSharpBehaviour
             body.maxAngularVelocity = 4.5f;
         }
 
-        if (Networking.IsOwner(gameObject) && syncedDriverPlayerId < 0 && body != null)
+        // sin conductor la suspension no actua y el coche caia sobre la carroceria con las ruedas hundidas:
+        // se deja apoyado sobre las ruedas (compresion de reposo) y aparcado, como al bajarse
+        if (syncedDriverPlayerId < 0 && body != null)
         {
-            body.useGravity = true;
-            body.isKinematic = false;
-            if (objectSync != null)
+            float compresionReposo = Mathf.Clamp(body.mass * 9.81f / (4f * Mathf.Max(1f, springStrength)), 0f, suspensionTravel);
+            syncedFrontLeftCompression = compresionReposo;
+            syncedFrontRightCompression = compresionReposo;
+            syncedRearLeftCompression = compresionReposo;
+            syncedRearRightCompression = compresionReposo;
+            visualFrontLeftCompression = compresionReposo;
+            visualFrontRightCompression = compresionReposo;
+            visualRearLeftCompression = compresionReposo;
+            visualRearRightCompression = compresionReposo;
+
+            if (Networking.IsOwner(gameObject))
             {
-                objectSync.SetGravity(true);
-                objectSync.SetKinematic(false);
+                ApoyarSobreRuedas(compresionReposo);
+                ParkVehicle();
+                if (objectSync != null)
+                {
+                    objectSync.TeleportTo(transform);
+                }
             }
         }
 
@@ -544,6 +558,26 @@ public class ArcadeCarController : UdonSharpBehaviour
         body.WakeUp();
     }
 
+    // pone el pivote a la altura justa para que las ruedas toquen el suelo (capa groundMask) bajo el coche
+    private void ApoyarSobreRuedas(float compresion)
+    {
+        if (probeFrontLeft == null)
+        {
+            return;
+        }
+
+        float alturaSonda = Vector3.Dot(probeFrontLeft.position - transform.position, transform.up);
+        float alturaPivote = -alturaSonda + suspensionRestLength - compresion + wheelRadius;
+        RaycastHit hit;
+        if (Physics.Raycast(transform.position + Vector3.up * 2f, Vector3.down, out hit, 60f, groundMask, QueryTriggerInteraction.Ignore))
+        {
+            Vector3 sitio = hit.point + Vector3.up * alturaPivote;
+            transform.position = sitio;
+            body.position = sitio;
+            initialPosition = sitio;
+        }
+    }
+
     private void RecoverVehicle()
     {
         if (body == null || !Networking.IsOwner(gameObject))
@@ -588,6 +622,22 @@ public class ArcadeCarController : UdonSharpBehaviour
         {
             objectSync.TeleportTo(transform);
         }
+    }
+
+    // para en seco (lo llama PanelesBilbao al coger una moneda de informacion); solo el dueno mueve el coche
+    public void Frenar()
+    {
+        if (body == null || body.isKinematic || !Networking.IsOwner(gameObject))
+        {
+            return;
+        }
+
+        body.velocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+        throttleInput = 0f;
+        targetThrottleInput = 0f;
+        driftAmount = 0f;
+        driftInput = false;
     }
 
     public override void InputMoveVertical(float value, UdonInputEventArgs args)

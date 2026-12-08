@@ -5724,17 +5724,11 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
-    - target: {fileID: 1848505704242276046, guid: d0625dc33370d184aaeb8eab94eab03d,
+    - target: {fileID: 2612255542858095869, guid: d0625dc33370d184aaeb8eab94eab03d,
         type: 3}
       propertyPath: serializationData.Prefab
       value: 
-      objectReference: {fileID: 1848505704242276046, guid: d0625dc33370d184aaeb8eab94eab03d,
-        type: 3}
-    - target: {fileID: 2231957291101578847, guid: d0625dc33370d184aaeb8eab94eab03d,
-        type: 3}
-      propertyPath: serializationData.Prefab
-      value: 
-      objectReference: {fileID: 2231957291101578847, guid: d0625dc33370d184aaeb8eab94eab03d,
+      objectReference: {fileID: 2612255542858095869, guid: d0625dc33370d184aaeb8eab94eab03d,
         type: 3}
     - target: {fileID: 4688717095962155866, guid: d0625dc33370d184aaeb8eab94eab03d,
         type: 3}

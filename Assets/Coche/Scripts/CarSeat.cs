@@ -168,7 +168,8 @@ public class CarSeat : UdonSharpBehaviour
         }
     }
 
-    public override void InputUse(bool value, UdonInputEventArgs args)
+    // bajarse con clic derecho (Drop; en gafas, el boton de agarre): el clic izquierdo (Use) es para subirse y pulsar carteles
+    public override void InputDrop(bool value, UdonInputEventArgs args)
     {
         if (value)
         {
