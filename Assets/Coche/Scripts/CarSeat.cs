@@ -8,14 +8,33 @@ public class CarSeat : UdonSharpBehaviour
 {
     public ArcadeCarController controller;
     public VRC.SDK3.Components.VRCStation station;
-    public bool isDriverSeat;
 
     [Header("Exit behavior")]
     public float entryExitGracePeriod = 0.3f;
 
+    [Header("Avatar fit")]
+    [Tooltip("Altura de ojos deseada, en metros, sobre el origen del coche.")]
+    public float targetEyeHeightAboveCar = 1.15f;
+
+    [Tooltip("Altura local del asiento (Seats/Central) respecto al origen del coche.")]
+    public float seatRootHeight = 0.02f;
+
+    [Tooltip("Altura de ojos (en metros) a la que se escala al jugador mientras conduce.")]
+    public float seatedEyeHeight = 1.6f;
+
+    private const float MinValidEyeHeight = 0.2f;
+    private const float MaxValidEyeHeight = 5f;
+
     private int occupantPlayerId = -1;
     private bool exitRequested;
     private float enteredAtTime = -1f;
+    private Vector3 originalEnterLocalPosition;
+    private bool enterPositionAdjusted;
+
+    private float savedEyeHeight;
+    private bool eyeHeightAdjusted;
+    private bool savedManualScalingAllowed;
+    private bool scalingModeSaved;
 
     public override void Interact()
     {
@@ -26,20 +45,75 @@ public class CarSeat : UdonSharpBehaviour
         }
 
         bool alreadyOccupyingThisSeat = occupantPlayerId == localPlayer.playerId ||
-            (isDriverSeat
-                ? controller.syncedDriverPlayerId == localPlayer.playerId
-                : controller.syncedPassengerPlayerId == localPlayer.playerId);
-        if (alreadyOccupyingThisSeat || !controller.CanSeatPlayer(isDriverSeat))
+            controller.syncedDriverPlayerId == localPlayer.playerId;
+        if (alreadyOccupyingThisSeat || !controller.CanSeatPlayer())
         {
             return;
         }
 
-        if (isDriverSeat)
+        ApplyEnterPointForAvatar(localPlayer);
+
+        Networking.SetOwner(localPlayer, controller.gameObject);
+        localPlayer.UseAttachedStation();
+    }
+
+    private void ApplyEnterPointForAvatar(VRCPlayerApi player)
+    {
+        if (station == null || station.stationEnterPlayerLocation == null)
         {
-            Networking.SetOwner(localPlayer, controller.gameObject);
+            return;
         }
 
-        localPlayer.UseAttachedStation();
+        if (!enterPositionAdjusted)
+        {
+            originalEnterLocalPosition = station.stationEnterPlayerLocation.localPosition;
+            enterPositionAdjusted = true;
+        }
+
+        float enterY = targetEyeHeightAboveCar - seatRootHeight - seatedEyeHeight;
+
+        station.stationEnterPlayerLocation.localPosition = new Vector3(
+            originalEnterLocalPosition.x,
+            enterY,
+            originalEnterLocalPosition.z);
+
+        if (!eyeHeightAdjusted)
+        {
+            float currentEyeHeight = player.GetAvatarEyeHeightAsMeters();
+            if (currentEyeHeight >= MinValidEyeHeight && currentEyeHeight <= MaxValidEyeHeight)
+            {
+                savedEyeHeight = currentEyeHeight;
+            }
+            else
+            {
+                savedEyeHeight = seatedEyeHeight;
+            }
+
+            savedManualScalingAllowed = player.GetManualAvatarScalingAllowed();
+            scalingModeSaved = true;
+            eyeHeightAdjusted = true;
+        }
+
+        player.SetManualAvatarScalingAllowed(false);
+        player.SetAvatarEyeHeightByMeters(seatedEyeHeight);
+    }
+
+    private void RestoreAvatarFit(VRCPlayerApi player)
+    {
+        if (player == null || !player.isLocal || !eyeHeightAdjusted)
+        {
+            return;
+        }
+
+        player.SetAvatarEyeHeightByMeters(savedEyeHeight);
+
+        if (scalingModeSaved)
+        {
+            player.SetManualAvatarScalingAllowed(savedManualScalingAllowed);
+            scalingModeSaved = false;
+        }
+
+        eyeHeightAdjusted = false;
     }
 
     public override void OnStationEntered(VRCPlayerApi player)
@@ -58,7 +132,7 @@ public class CarSeat : UdonSharpBehaviour
 
         if (controller != null)
         {
-            controller.NotifyStationEntered(isDriverSeat, player.playerId, player.isLocal);
+            controller.NotifyStationEntered(player.playerId, player.isLocal);
         }
     }
 
@@ -74,6 +148,14 @@ public class CarSeat : UdonSharpBehaviour
             occupantPlayerId = -1;
         }
 
+        if (player.isLocal && enterPositionAdjusted && station != null && station.stationEnterPlayerLocation != null)
+        {
+            station.stationEnterPlayerLocation.localPosition = originalEnterLocalPosition;
+            enterPositionAdjusted = false;
+        }
+
+        RestoreAvatarFit(player);
+
         if (player.isLocal)
         {
             enteredAtTime = -1f;
@@ -82,7 +164,7 @@ public class CarSeat : UdonSharpBehaviour
 
         if (controller != null)
         {
-            controller.NotifyStationExited(isDriverSeat, player.playerId, player.isLocal);
+            controller.NotifyStationExited(player.playerId, player.isLocal);
         }
     }
 
@@ -102,14 +184,8 @@ public class CarSeat : UdonSharpBehaviour
             return;
         }
 
-        bool isLocalOccupant = occupantPlayerId == localPlayer.playerId;
-        if (!isLocalOccupant && controller != null)
-        {
-            isLocalOccupant = isDriverSeat
-                ? controller.syncedDriverPlayerId == localPlayer.playerId
-                : controller.syncedPassengerPlayerId == localPlayer.playerId;
-        }
-
+        bool isLocalOccupant = occupantPlayerId == localPlayer.playerId ||
+            (controller != null && controller.syncedDriverPlayerId == localPlayer.playerId);
         if (!isLocalOccupant)
         {
             return;
@@ -122,5 +198,15 @@ public class CarSeat : UdonSharpBehaviour
 
         exitRequested = true;
         station.ExitStation(localPlayer);
+    }
+
+    public override void OnPlayerRespawn(VRCPlayerApi player)
+    {
+        RestoreAvatarFit(player);
+    }
+
+    private void OnDisable()
+    {
+        RestoreAvatarFit(Networking.LocalPlayer);
     }
 }

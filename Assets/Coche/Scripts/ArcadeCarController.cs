@@ -1,4 +1,4 @@
-using UdonSharp;
+﻿using UdonSharp;
 using UnityEngine;
 using VRC.SDK3.Components;
 using VRC.SDKBase;
@@ -13,7 +13,6 @@ public class ArcadeCarController : UdonSharpBehaviour
     public VRCObjectSync objectSync;
     public Transform visualRoot;
     public CarSeat driverSeat;
-    public CarSeat passengerSeat;
 
     [Header("Drift effects")]
     public ParticleSystem rearLeftSmoke;
@@ -21,7 +20,7 @@ public class ArcadeCarController : UdonSharpBehaviour
     public ParticleSystem speedLines;
     public AudioSource windAudio;
     public float smokeActivationSpeed = 3.5f;
-    public float speedLinesActivationSpeed = 16f;
+    public float speedLinesActivationSpeed = 21f;
     public float windMaxVolume = 0.15f;
 
     [Header("Input and visual smoothing")]
@@ -68,7 +67,7 @@ public class ArcadeCarController : UdonSharpBehaviour
     public float steeringResponse = 5f;
     public float driftSteeringMultiplier = 1.35f;
     public float driftYawMultiplier = 0.6f;
-    public float driftEntryKick = 0.45f;
+    public float driftEntryKick = 0f;
     public float driftSpeedScrub = 0.20f;
     public float downforce = 0.8f;
     public float groundAlignmentStrength = 12f;
@@ -78,7 +77,6 @@ public class ArcadeCarController : UdonSharpBehaviour
 
     [Header("Network state")]
     [UdonSynced] public int syncedDriverPlayerId = -1;
-    [UdonSynced] public int syncedPassengerPlayerId = -1;
     [UdonSynced] private float syncedSteering;
     [UdonSynced] private float syncedForwardSpeed;
     [UdonSynced] private float syncedBodyRoll;
@@ -255,35 +253,25 @@ public class ArcadeCarController : UdonSharpBehaviour
             Vector3 averageGroundNormal = (surfaceNormalSum / groundedWheelCount).normalized;
             Vector3 alignTorque = Vector3.Cross(transform.up, averageGroundNormal) * groundAlignmentStrength;
             body.AddTorque(alignTorque, ForceMode.Acceleration);
+        }
 
-            float upwardDot = Vector3.Dot(transform.up, Vector3.up);
-            if (upwardDot < 0.15f)
+        float upwardDot = Vector3.Dot(transform.up, Vector3.up);
+        if (upwardDot < 0.15f)
+        {
+            upsideDownTimer += fixedDelta;
+            if (upsideDownTimer > 1.2f)
             {
-                upsideDownTimer += fixedDelta;
-
-                Vector3 worldRight = transform.right;
-                worldRight.y = 0f;
-                if (worldRight.sqrMagnitude > 0.001f)
-                {
-                    worldRight.Normalize();
-                    body.AddTorque(Vector3.Cross(worldRight, Vector3.up) * 3.5f, ForceMode.Acceleration);
-                }
-
-                if (upwardDot < -0.1f && upsideDownTimer > 1.2f)
-                {
-                    body.AddForce(Vector3.up * 4f, ForceMode.Acceleration);
-                }
-
-                if (upsideDownTimer > 5f)
-                {
-                    RecoverVehicle();
-                    upsideDownTimer = 0f;
-                }
+                body.AddForce(Vector3.up * 4f, ForceMode.VelocityChange);
             }
-            else
+            if (upsideDownTimer > 5f)
             {
+                RecoverVehicle();
                 upsideDownTimer = 0f;
             }
+        }
+        else
+        {
+            upsideDownTimer = 0f;
         }
 
         syncedSteering = steeringInput;
@@ -412,25 +400,16 @@ public class ArcadeCarController : UdonSharpBehaviour
         }
     }
 
-    public bool CanSeatPlayer(bool isDriverSeat)
+    public bool CanSeatPlayer()
     {
         VRCPlayerApi localPlayer = Networking.LocalPlayer;
-        if (localPlayer == null)
-        {
-            return false;
-        }
-
-        if (isDriverSeat)
-        {
-            return syncedDriverPlayerId < 0 || syncedDriverPlayerId == localPlayer.playerId;
-        }
-
-        return syncedPassengerPlayerId < 0 || syncedPassengerPlayerId == localPlayer.playerId;
+        return localPlayer != null &&
+               (syncedDriverPlayerId < 0 || syncedDriverPlayerId == localPlayer.playerId);
     }
 
-    public void NotifyStationEntered(bool isDriverSeat, int playerId, bool isLocalPlayer)
+    public void NotifyStationEntered(int playerId, bool isLocalPlayer)
     {
-        if (isDriverSeat && isLocalPlayer)
+        if (isLocalPlayer)
         {
             localDriverPlayerId = playerId;
             VRCPlayerApi localPlayer = Networking.LocalPlayer;
@@ -448,25 +427,16 @@ public class ArcadeCarController : UdonSharpBehaviour
             return;
         }
 
-        if (!Networking.IsOwner(gameObject))
-        {
-            return;
-        }
-
-        if (isDriverSeat)
+        if (Networking.IsOwner(gameObject))
         {
             syncedDriverPlayerId = playerId;
             UnparkVehicle();
         }
-        else
-        {
-            syncedPassengerPlayerId = playerId;
-        }
     }
 
-    public void NotifyStationExited(bool isDriverSeat, int playerId, bool isLocalPlayer)
+    public void NotifyStationExited(int playerId, bool isLocalPlayer)
     {
-        if (isDriverSeat && isLocalPlayer)
+        if (isLocalPlayer)
         {
             localDriverPlayerId = -1;
             throttleInput = 0f;
@@ -483,21 +453,17 @@ public class ArcadeCarController : UdonSharpBehaviour
 
         if (!Networking.IsOwner(gameObject))
         {
-            if (isDriverSeat && isLocalPlayer)
+            if (isLocalPlayer)
             {
                 SendCustomEventDelayedSeconds(nameof(ConfirmLocalDriverExited), 0.25f);
             }
             return;
         }
 
-        if (isDriverSeat && syncedDriverPlayerId == playerId)
+        if (syncedDriverPlayerId == playerId)
         {
             syncedDriverPlayerId = -1;
             ParkVehicle();
-        }
-        else if (!isDriverSeat && syncedPassengerPlayerId == playerId)
-        {
-            syncedPassengerPlayerId = -1;
         }
     }
 
@@ -580,7 +546,7 @@ public class ArcadeCarController : UdonSharpBehaviour
 
     private void RecoverVehicle()
     {
-        if (body == null)
+        if (body == null || !Networking.IsOwner(gameObject))
         {
             return;
         }
@@ -668,10 +634,6 @@ public class ArcadeCarController : UdonSharpBehaviour
             ParkVehicle();
         }
 
-        if (syncedPassengerPlayerId == player.playerId)
-        {
-            syncedPassengerPlayerId = -1;
-        }
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi newOwner)
@@ -692,3 +654,4 @@ public class ArcadeCarController : UdonSharpBehaviour
         }
     }
 }
+

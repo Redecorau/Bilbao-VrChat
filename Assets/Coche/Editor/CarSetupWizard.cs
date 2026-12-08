@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -45,7 +45,7 @@ public static class CarSetupWizard
                            AssetDatabase.LoadAssetAtPath<SceneAsset>(TestScenePath) != null;
         if (outputsExist && !EditorUtility.DisplayDialog(
                 "Reconstruir coche de pruebas",
-                "Esto sustituirá el prefab Coche.prefab y la escena de pruebas Coche.unity por la versión generada. Guarda antes cualquier personalización que quieras conservar.",
+                "Esto sustituirÃ¡ el prefab Coche.prefab y la escena de pruebas Coche.unity por la versiÃ³n generada. Guarda antes cualquier personalizaciÃ³n que quieras conservar.",
                 "Reconstruir",
                 "Cancelar"))
         {
@@ -67,7 +67,7 @@ public static class CarSetupWizard
             AssetDatabase.Refresh();
             EditorUtility.DisplayDialog(
                 "Coche de pruebas creado",
-                "Se generaron Assets/Coche/Prefabs/Coche.prefab y Assets/Coche/Scenes/Coche.unity. La escena está añadida a Build Settings y quedó abierta para probarla.",
+                "Se generaron Assets/Coche/Prefabs/Coche.prefab y Assets/Coche/Scenes/Coche.unity. La escena estÃ¡ aÃ±adida a Build Settings y quedÃ³ abierta para probarla.",
                 "Perfecto");
         }
         catch (Exception exception)
@@ -75,9 +75,185 @@ public static class CarSetupWizard
             Debug.LogException(exception);
             EditorUtility.DisplayDialog(
                 "No se pudo generar el coche",
-                "Unity encontró un error durante la generación. Revisa la consola para ver el detalle.\n\n" + exception.Message,
+                "Unity encontrÃ³ un error durante la generaciÃ³n. Revisa la consola para ver el detalle.\n\n" + exception.Message,
                 "Cerrar");
         }
+    }
+
+    [MenuItem("Bilbao/Coche/Reparar referencias de escenas")]
+    public static void RepairSceneReferences()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;
+        }
+
+        Scene previousActiveScene = SceneManager.GetActiveScene();
+        List<string> openedScenePaths = new List<string>();
+        int removedOverrides = 0;
+        int removedNetworkIds = 0;
+
+        try
+        {
+            string[] scenePaths =
+            {
+                "Assets/Scenes/Bilbao.unity",
+                "Assets/Mapa/Scenes/MapaBilbao.unity"
+            };
+
+            for (int i = 0; i < scenePaths.Length; i++)
+            {
+                string scenePath = scenePaths[i];
+                Scene scene = SceneManager.GetSceneByPath(scenePath);
+                if (!scene.IsValid() || !scene.isLoaded)
+                {
+                    scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+                    openedScenePaths.Add(scenePath);
+                }
+
+                int sceneOverrides = RemoveMissingPrefabOverrides(scene);
+                int sceneNetworkIds = RemoveMissingNetworkIds(scene);
+                removedOverrides += sceneOverrides;
+                removedNetworkIds += sceneNetworkIds;
+
+                if (sceneOverrides > 0 || sceneNetworkIds > 0)
+                {
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    EditorSceneManager.SaveScene(scene);
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            EditorUtility.DisplayDialog(
+                "Referencias revisadas",
+                "Se eliminaron " + removedOverrides + " overrides sin objeto de origen y " + removedNetworkIds + " Network IDs vacÃ­os. Las escenas y el resto de sus cambios se conservaron.",
+                "Aceptar");
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            EditorUtility.DisplayDialog(
+                "No se pudieron reparar las referencias",
+                "Revisa la consola de Unity. No se reconstruyeron las escenas.\n\n" + exception.Message,
+                "Cerrar");
+        }
+        finally
+        {
+            for (int i = 0; i < openedScenePaths.Count; i++)
+            {
+                Scene openedScene = SceneManager.GetSceneByPath(openedScenePaths[i]);
+                if (openedScene.IsValid() && openedScene.isLoaded)
+                {
+                    EditorSceneManager.CloseScene(openedScene, true);
+                }
+            }
+
+            if (previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+            {
+                SceneManager.SetActiveScene(previousActiveScene);
+            }
+        }
+    }
+
+    private static int RemoveMissingPrefabOverrides(Scene scene)
+    {
+        List<GameObject> prefabRoots = new List<GameObject>();
+        GameObject[] rootObjects = scene.GetRootGameObjects();
+        for (int i = 0; i < rootObjects.Length; i++)
+        {
+            CollectPrefabInstanceRoots(rootObjects[i].transform, prefabRoots);
+        }
+
+        int removedCount = 0;
+        for (int i = 0; i < prefabRoots.Count; i++)
+        {
+            PropertyModification[] modifications = PrefabUtility.GetPropertyModifications(prefabRoots[i]);
+            if (modifications == null || modifications.Length == 0)
+            {
+                continue;
+            }
+
+            List<PropertyModification> validModifications = new List<PropertyModification>();
+            for (int j = 0; j < modifications.Length; j++)
+            {
+                PropertyModification modification = modifications[j];
+                if (modification == null || modification.target == null)
+                {
+                    removedCount++;
+                    continue;
+                }
+
+                validModifications.Add(modification);
+            }
+
+            if (validModifications.Count != modifications.Length)
+            {
+                PrefabUtility.SetPropertyModifications(prefabRoots[i], validModifications.ToArray());
+            }
+        }
+
+        return removedCount;
+    }
+
+    private static void CollectPrefabInstanceRoots(Transform parent, List<GameObject> prefabRoots)
+    {
+        if (PrefabUtility.IsAnyPrefabInstanceRoot(parent.gameObject))
+        {
+            prefabRoots.Add(parent.gameObject);
+        }
+
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            CollectPrefabInstanceRoots(parent.GetChild(i), prefabRoots);
+        }
+    }
+
+    private static int RemoveMissingNetworkIds(Scene scene)
+    {
+        int removedCount = 0;
+        GameObject[] rootObjects = scene.GetRootGameObjects();
+        for (int i = 0; i < rootObjects.Length; i++)
+        {
+            VRCSceneDescriptor[] descriptors = rootObjects[i].GetComponentsInChildren<VRCSceneDescriptor>(true);
+            for (int j = 0; j < descriptors.Length; j++)
+            {
+                SerializedObject serializedDescriptor = new SerializedObject(descriptors[j]);
+                SerializedProperty networkIds = serializedDescriptor.FindProperty("NetworkIDs");
+                if (networkIds == null || !networkIds.isArray)
+                {
+                    continue;
+                }
+
+                bool changed = false;
+                for (int k = networkIds.arraySize - 1; k >= 0; k--)
+                {
+                    SerializedProperty networkId = networkIds.GetArrayElementAtIndex(k);
+                    SerializedProperty networkObject = networkId.FindPropertyRelative("gameObject");
+                    if (networkObject == null || networkObject.objectReferenceValue != null)
+                    {
+                        continue;
+                    }
+
+                    int sizeBeforeDelete = networkIds.arraySize;
+                    networkIds.DeleteArrayElementAtIndex(k);
+                    if (networkIds.arraySize == sizeBeforeDelete)
+                    {
+                        networkIds.DeleteArrayElementAtIndex(k);
+                    }
+
+                    removedCount++;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    serializedDescriptor.ApplyModifiedProperties();
+                    EditorUtility.SetDirty(descriptors[j]);
+                }
+            }
+        }
+
+        return removedCount;
     }
 
     private static bool EnsureUdonProgramAssets()
@@ -102,7 +278,7 @@ public static class CarSetupWizard
             Debug.LogException(exception);
             EditorUtility.DisplayDialog(
                 "No se pudieron preparar los programas Udon",
-                "Revisa la consola de Unity y corrige los errores de compilación antes de volver a ejecutar el generador.\n\n" + exception.Message,
+                "Revisa la consola de Unity y corrige los errores de compilaciÃ³n antes de volver a ejecutar el generador.\n\n" + exception.Message,
                 "Cerrar");
             return false;
         }
@@ -125,7 +301,7 @@ public static class CarSetupWizard
         MonoScript sourceScript = AssetDatabase.LoadAssetAtPath<MonoScript>(scriptPath);
         if (sourceScript == null)
         {
-            throw new InvalidOperationException("Unity todavía no ha importado el script " + scriptPath + ". Espera a que termine la compilación y vuelve a intentarlo.");
+            throw new InvalidOperationException("Unity todavÃ­a no ha importado el script " + scriptPath + ". Espera a que termine la compilaciÃ³n y vuelve a intentarlo.");
         }
 
         UdonSharpProgramAsset programAsset = ScriptableObject.CreateInstance<UdonSharpProgramAsset>();
@@ -138,13 +314,13 @@ public static class CarSetupWizard
     {
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(DefaultScenePath) == null)
         {
-            EditorUtility.DisplayDialog("No se encontró la escena base", "Falta Assets/Scenes/VRCDefaultWorldScene.unity, necesaria para conservar el VRCSceneDescriptor de VRChat.", "Cerrar");
+            EditorUtility.DisplayDialog("No se encontrÃ³ la escena base", "Falta Assets/Scenes/VRCDefaultWorldScene.unity, necesaria para conservar el VRCSceneDescriptor de VRChat.", "Cerrar");
             return false;
         }
 
         if (LayerMask.NameToLayer(CarLayerName) < 0 || LayerMask.NameToLayer(GroundLayerName) < 0)
         {
-            EditorUtility.DisplayDialog("Faltan capas del proyecto", "El generador espera las capas Interactive y Environment que incluye la configuración de VRChat.", "Cerrar");
+            EditorUtility.DisplayDialog("Faltan capas del proyecto", "El generador espera las capas Interactive y Environment que incluye la configuraciÃ³n de VRChat.", "Cerrar");
             return false;
         }
 
@@ -152,7 +328,7 @@ public static class CarSetupWizard
         UdonSharpProgramAsset seatProgram = UdonSharpEditorUtility.GetUdonSharpProgramAsset(typeof(CarSeat));
         if (!IsProgramReady(controllerProgram) || !IsProgramReady(seatProgram))
         {
-            EditorUtility.DisplayDialog("UdonSharp no está listo", "Unity importó los scripts, pero UdonSharp todavía no ha generado los programas. Revisa la consola, espera a que compile y vuelve a ejecutar el menú.", "Cerrar");
+            EditorUtility.DisplayDialog("UdonSharp no estÃ¡ listo", "Unity importÃ³ los scripts, pero UdonSharp todavÃ­a no ha generado los programas. Revisa la consola, espera a que compile y vuelve a ejecutar el menÃº.", "Cerrar");
             return false;
         }
 
@@ -193,7 +369,7 @@ public static class CarSetupWizard
             Shader standardShader = Shader.Find("Standard");
             if (standardShader == null)
             {
-                throw new InvalidOperationException("No se encontró el shader Standard del Built-in Render Pipeline.");
+                throw new InvalidOperationException("No se encontrÃ³ el shader Standard del Built-in Render Pipeline.");
             }
 
             material = new Material(standardShader);
@@ -216,14 +392,12 @@ public static class CarSetupWizard
         {
             GameObject car = CreateCarHierarchy();
             ArcadeCarController controller = car.GetComponent<ArcadeCarController>();
-            CarSeat driverSeat = car.transform.Find("Seats/Conductor").GetComponent<CarSeat>();
-            CarSeat passengerSeat = car.transform.Find("Seats/Acompanante").GetComponent<CarSeat>();
+            CarSeat driverSeat = car.transform.Find("Seats/Central").GetComponent<CarSeat>();
 
             controller.body = car.GetComponent<Rigidbody>();
             controller.objectSync = car.GetComponent<VRCObjectSync>();
             controller.visualRoot = car.transform.Find("BodyVisual");
             controller.driverSeat = driverSeat;
-            controller.passengerSeat = passengerSeat;
             controller.rearLeftSmoke = car.transform.Find("Effects/RearLeftSmoke").GetComponent<ParticleSystem>();
             controller.rearRightSmoke = car.transform.Find("Effects/RearRightSmoke").GetComponent<ParticleSystem>();
             controller.speedLines = car.transform.Find("Effects/SpeedLines").GetComponent<ParticleSystem>();
@@ -250,18 +424,15 @@ public static class CarSetupWizard
             controller.driftSteeringMultiplier = 1.35f;
             controller.driftTransitionSpeed = 9f;
             controller.driftYawMultiplier = 0.6f;
-            controller.driftEntryKick = 0.45f;
+            controller.driftEntryKick = 0f;
             controller.driftSpeedScrub = 0.20f;
             controller.windMaxVolume = 0.15f;
+            controller.speedLinesActivationSpeed = 21f;
 
             driverSeat.controller = controller;
-            driverSeat.isDriverSeat = true;
-            passengerSeat.controller = controller;
-            passengerSeat.isDriverSeat = false;
 
             UdonSharpEditorUtility.CopyProxyToUdon(controller);
             UdonSharpEditorUtility.CopyProxyToUdon(driverSeat);
-            UdonSharpEditorUtility.CopyProxyToUdon(passengerSeat);
 
             PrefabUtility.SaveAsPrefabAsset(car, PrefabPath);
             UnityEngine.Object.DestroyImmediate(car);
@@ -316,8 +487,7 @@ public static class CarSetupWizard
         CreateVisualPrimitive("Parachoques delantero", PrimitiveType.Cube, visualRoot.transform, new Vector3(0f, -0.02f, 1.52f), Vector3.zero, new Vector3(1.82f, 0.13f, 0.16f), trimMaterial, carLayer);
         CreateVisualPrimitive("Parachoques trasero", PrimitiveType.Cube, visualRoot.transform, new Vector3(0f, -0.02f, -1.35f), Vector3.zero, new Vector3(1.75f, 0.14f, 0.16f), trimMaterial, carLayer);
         CreateVisualPrimitive("Salpicadero", PrimitiveType.Cube, visualRoot.transform, new Vector3(0f, 0.34f, 0.48f), Vector3.zero, new Vector3(1.25f, 0.12f, 0.16f), trimMaterial, carLayer);
-        CreateVisualPrimitive("Asiento conductor", PrimitiveType.Cube, visualRoot.transform, new Vector3(-0.38f, 0.28f, -0.18f), new Vector3(-8f, 0f, 0f), new Vector3(0.58f, 0.48f, 0.62f), seatMaterial, carLayer);
-        CreateVisualPrimitive("Asiento acompanante", PrimitiveType.Cube, visualRoot.transform, new Vector3(0.38f, 0.28f, -0.18f), new Vector3(-8f, 0f, 0f), new Vector3(0.58f, 0.48f, 0.62f), seatMaterial, carLayer);
+        CreateVisualPrimitive("Asiento central", PrimitiveType.Cube, visualRoot.transform, new Vector3(0f, 0.28f, -0.18f), new Vector3(-8f, 0f, 0f), new Vector3(0.58f, 0.48f, 0.62f), seatMaterial, carLayer);
 
         CreateBeam("Barra lateral izquierda", visualRoot.transform, new Vector3(-0.67f, 0.22f, -0.8f), new Vector3(-0.67f, 1.0f, -0.38f), 0.09f, trimMaterial, carLayer);
         CreateBeam("Barra lateral derecha", visualRoot.transform, new Vector3(0.67f, 0.22f, -0.8f), new Vector3(0.67f, 1.0f, -0.38f), 0.09f, trimMaterial, carLayer);
@@ -342,8 +512,7 @@ public static class CarSetupWizard
         GameObject seats = new GameObject("Seats");
         seats.layer = carLayer;
         seats.transform.SetParent(car.transform, false);
-        CarSeat driverSeat = CreateSeat(seats.transform, "Conductor", new Vector3(-0.39f, 0.02f, 0.08f), true, carLayer);
-        CarSeat passengerSeat = CreateSeat(seats.transform, "Acompanante", new Vector3(0.39f, 0.02f, 0.08f), false, carLayer);
+        CarSeat driverSeat = CreateSeat(seats.transform, "Central", new Vector3(0f, 0.02f, 0.08f), carLayer);
 
 
         GameObject effectsRoot = new GameObject("Effects");
@@ -384,11 +553,10 @@ public static class CarSetupWizard
         controller.driftSteeringMultiplier = 1.35f;
         controller.driftTransitionSpeed = 9f;
         controller.driftYawMultiplier = 0.6f;
-        controller.driftEntryKick = 0.45f;
+        controller.driftEntryKick = 0f;
         controller.driftSpeedScrub = 0.20f;
         controller.windMaxVolume = 0.15f;
         driverSeat.controller = controller;
-        passengerSeat.controller = controller;
         return car;
     }
 
@@ -441,9 +609,9 @@ public static class CarSetupWizard
         main.playOnAwake = false;
         main.duration = 1f;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.9f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(7f, 11f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(11f, 17f);
         main.startSize = new ParticleSystem.MinMaxCurve(0.020f, 0.045f);
-        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 1f, 1f, 0.12f), new Color(0.75f, 0.85f, 1f, 0.07f));
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 1f, 1f, 0.55f), new Color(1f, 1f, 1f, 0.30f));
         main.gravityModifier = 0f;
         main.maxParticles = 28;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
@@ -563,7 +731,7 @@ public static class CarSetupWizard
         probe.transform.localPosition = position;
     }
 
-    private static CarSeat CreateSeat(Transform parent, string name, Vector3 position, bool isDriver, int layer)
+    private static CarSeat CreateSeat(Transform parent, string name, Vector3 position, int layer)
     {
         GameObject seatObject = new GameObject(name);
         seatObject.layer = layer;
@@ -581,19 +749,17 @@ public static class CarSetupWizard
         station.disableStationExit = true;
         station.seated = true;
 
-        Transform enterPoint = CreateChildTransform(seatObject.transform, "StationEnter", new Vector3(0f, 0.48f, 0.02f));
-        float exitSide = isDriver ? -1.25f : 1.25f;
-        Transform exitPoint = CreateChildTransform(seatObject.transform, "StationExit", new Vector3(exitSide, 0.08f, 0.12f));
+        Transform enterPoint = CreateChildTransform(seatObject.transform, "StationEnter", new Vector3(0f, -0.52f, 0.02f));
+        Transform exitPoint = CreateChildTransform(seatObject.transform, "StationExit", new Vector3(-1.25f, 0.08f, 0.12f));
         station.stationEnterPlayerLocation = enterPoint;
         station.stationExitPlayerLocation = exitPoint;
 
-        Color handleColor = isDriver ? new Color(0.25f, 0.95f, 0.28f) : new Color(1f, 0.72f, 0.12f);
-        float handleX = isDriver ? -0.92f : 0.92f;
-        CreateVisualPrimitive("Manilla interactuable", PrimitiveType.Cube, seatObject.transform, new Vector3(handleX, 0.2f, 0.05f), Vector3.zero, new Vector3(0.12f, 0.4f, 0.12f), GetOrCreateMaterial(isDriver ? "Assets/Coche/Materials/Coche_Manilla_Conductor.mat" : "Assets/Coche/Materials/Coche_Manilla_Pasajero.mat", handleColor), layer);
+        Color handleColor = new Color(0.25f, 0.95f, 0.28f);
+        GameObject handle = CreateVisualPrimitive("Manilla interactuable", PrimitiveType.Cube, seatObject.transform, new Vector3(-0.92f, 0.2f, 0.05f), Vector3.zero, new Vector3(0.12f, 0.4f, 0.12f), GetOrCreateMaterial("Assets/Coche/Materials/Coche_Manilla_Conductor.mat", handleColor), layer);
+        handle.GetComponent<MeshRenderer>().enabled = false;
 
         CarSeat seat = seatObject.AddUdonSharpComponent<CarSeat>();
         seat.station = station;
-        seat.isDriverSeat = isDriver;
         return seat;
     }
 
@@ -629,11 +795,12 @@ public static class CarSetupWizard
         return primitive;
     }
 
-    private static void CreateBeam(string name, Transform parent, Vector3 start, Vector3 end, float thickness, Material material, int layer)
+    private static GameObject CreateBeam(string name, Transform parent, Vector3 start, Vector3 end, float thickness, Material material, int layer)
     {
         Vector3 direction = end - start;
         GameObject beam = CreateVisualPrimitive(name, PrimitiveType.Cube, parent, (start + end) * 0.5f, Vector3.zero, new Vector3(thickness, direction.magnitude, thickness), material, layer);
         beam.transform.localRotation = Quaternion.FromToRotation(Vector3.up, direction.normalized);
+        return beam;
     }
 
     private static void BuildTestScene()
@@ -725,8 +892,8 @@ public static class CarSetupWizard
             marker.GetComponent<Collider>().sharedMaterial = AssetDatabase.LoadAssetAtPath<PhysicMaterial>("Assets/Coche/Materials/Coche_Suelo.physicMaterial");
         }
 
-        CreateEnvironmentBox("Límite slalom izquierdo", new Vector3(-21f, 1f, 20f), new Vector3(0.5f, 2f, 34f), Vector3.zero, trimMaterial, layer, true);
-        CreateEnvironmentBox("Límite slalom derecho", new Vector3(-6f, 1f, 20f), new Vector3(0.5f, 2f, 34f), Vector3.zero, trimMaterial, layer, true);
+        CreateEnvironmentBox("LÃ­mite slalom izquierdo", new Vector3(-21f, 1f, 20f), new Vector3(0.5f, 2f, 34f), Vector3.zero, trimMaterial, layer, true);
+        CreateEnvironmentBox("LÃ­mite slalom derecho", new Vector3(-6f, 1f, 20f), new Vector3(0.5f, 2f, 34f), Vector3.zero, trimMaterial, layer, true);
     }
 
     private static void CreateBoundaries(int layer)
