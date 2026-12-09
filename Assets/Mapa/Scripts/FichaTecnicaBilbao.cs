@@ -19,9 +19,10 @@ public class FichaTecnicaBilbao : UdonSharpBehaviour
     public TextMeshProUGUI arquitecto;
     public TextMeshProUGUI descripcion;
 
-    [Header("Posicion frente al jugador")]
+    [Header("Posicion de la ficha")]
     public float distanciaFrente = 2f;
-    public float altura = 0f;
+    public float desplazamientoHorizontal = -0.8f;
+    public float desplazamientoVertical = -0.5f;
 
     private VRCPlayerApi jugadorLocal;
 
@@ -46,14 +47,16 @@ public class FichaTecnicaBilbao : UdonSharpBehaviour
             );
 
         Vector3 direccion = cabeza.rotation * Vector3.forward;
+        Vector3 derecha = cabeza.rotation * Vector3.right;
+        Vector3 arriba = cabeza.rotation * Vector3.up;
 
         transform.position =
-            cabeza.position + direccion * distanciaFrente
-            + Vector3.up * altura;
+            cabeza.position +
+            direccion * distanciaFrente +
+            derecha * desplazamientoHorizontal +
+            arriba * desplazamientoVertical;
 
-        transform.rotation = Quaternion.LookRotation(
-            transform.position - cabeza.position
-        );
+        transform.rotation = cabeza.rotation;
     }
 
     public void MostrarFicha(
@@ -68,13 +71,23 @@ public class FichaTecnicaBilbao : UdonSharpBehaviour
         if (panelFicha == null)
             return;
 
-        tituloLugar.text = titulo;
-        ubicacion.text = lugar;
-        anio.text = fecha;
-        arquitecto.text = autor;
-        descripcion.text = texto;
+        if (tituloLugar != null)
+            tituloLugar.text = titulo;
 
-        imagenLugar.sprite = imagen;
+        if (ubicacion != null)
+            ubicacion.text = lugar;
+
+        if (anio != null)
+            anio.text = fecha;
+
+        if (arquitecto != null)
+            arquitecto.text = autor;
+
+        if (descripcion != null)
+            descripcion.text = texto;
+
+        if (imagenLugar != null)
+            imagenLugar.sprite = imagen;
 
         panelFicha.SetActive(true);
     }

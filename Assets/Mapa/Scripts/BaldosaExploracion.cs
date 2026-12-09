@@ -7,80 +7,71 @@ public class BaldosaExploracion : UdonSharpBehaviour
 {
     [Header("Referencias")]
     public GameObject coche;
-    public FichaTecnicaBilbao ficha;
     public ExploracionBilbao exploracion;
+    public ControladorEnciclopedia controladorEnciclopedia;
 
     [Header("Informacion del lugar")]
     public string nombreLugar;
-    public string ubicacion;
-    public string anio;
-    public string arquitecto;
-
-    [TextArea(3, 6)]
-    public string descripcion;
-
-    public Sprite imagen;
 
     [Header("Deteccion")]
     public float distanciaActivacion = 3f;
 
-    private bool fichaMostrada = false;
-    public float velocidad = 150f;
+    [Header("Rotacion")]
+    public float velocidadRotacion = 80f;
+
+    [Header("Sonido de recoleccion")]
+    public AudioSource audioRecoleccion;
+    public AudioClip sonidoRecoleccion;
+
+    private bool descubierta = false;
+
     private void Update()
     {
-        //Gira que gira wuuuuuuuu
-        transform.Rotate(Vector3.right * velocidad * Time.deltaTime);
+        // La baldosa gira constantemente.
+        transform.Rotate(
+            Vector3.up * velocidadRotacion * Time.deltaTime
+        );
 
-        if (coche == null || ficha == null || exploracion == null)
+        if (coche == null || exploracion == null)
             return;
 
-        // Si no estamos en modo exploracion, ocultar la ficha
         if (!exploracion.EstaExplorando())
-        {
-            if (fichaMostrada)
-            {
-                ficha.OcultarFicha();
-                fichaMostrada = false;
-            }
-
             return;
-        }
 
-        // Calcular distancia entre el coche y la baldosa
+        if (descubierta)
+            return;
+
         float distancia = Vector3.Distance(
             coche.transform.position,
             transform.position
         );
 
-        // Si el coche se acerca, mostrar la ficha
         if (distancia <= distanciaActivacion)
         {
-            if (!fichaMostrada)
+            descubierta = true;
+
+            // Sumar al contador de baldosas.
+            exploracion.SumarBaldosa();
+
+            // Mostrar mensaje de descubrimiento.
+            exploracion.MostrarDescubrimiento(nombreLugar);
+
+            // Desbloquear la tarjeta de la enciclopedia.
+            if (controladorEnciclopedia != null)
             {
-                fichaMostrada = true;
-
-                ficha.MostrarFicha(
-                    nombreLugar,
-                    ubicacion,
-                    anio,
-                    arquitecto,
-                    descripcion,
-                    imagen
-                );
-
-                Debug.Log("Ficha mostrada: " + nombreLugar);
+                controladorEnciclopedia.DesbloquearLugar(nombreLugar);
             }
-        }
-        // Si el coche se aleja, ocultar la ficha
-        else
-        {
-            if (fichaMostrada)
+
+            // Reproducir sonido.
+            if (audioRecoleccion != null && sonidoRecoleccion != null)
             {
-                ficha.OcultarFicha();
-                fichaMostrada = false;
-
-                Debug.Log("Ficha ocultada: " + nombreLugar);
+                audioRecoleccion.PlayOneShot(sonidoRecoleccion);
             }
+
+            Debug.Log("¡Lugar descubierto: " + nombreLugar + "!");
+
+            // Desaparecer baldosa.
+            gameObject.SetActive(false);
         }
     }
 }
