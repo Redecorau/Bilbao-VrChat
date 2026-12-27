@@ -1,13 +1,15 @@
-// Menus del juego (version VRChat de MenuInicial, la ficha de BaldosaInformacion y AlbumMonedas del proyecto de
-// Unity 6). Son paneles en el mundo, para que valgan con gafas (puntero del mando) y en ordenador (punto del centro + clic):
-//   menu      "¿Cómo quieres jugar?" -> MODO LUDICO (contrarreloj) o MODO APRENDIZAJE (monedas). Va SIEMPRE pegado
-//             detras del coche (coche + sitioEnCoche), siempre a la vista; el punto de aparicion esta justo delante
-//   ficha     al coger una moneda: nombre, foto, datos y descripcion, con X para cerrar
-//   coleccion las monedas, 4 por fila: las encontradas con su foto (pulsandolas se ve su ficha), las demas en negro
-// La ficha sale en el centro de la vista y sigue a la cabeza (arriba, abajo, a los lados); se cierra con clic en
-// cualquier sitio de ella o con E. Con coche, la coleccion SUSTITUYE al menu en su sitio detras del coche y al
-// cerrarla (X o E) vuelve el selector de modos; sin coche se pone delante del jugador y va con el, sin saltos. Al coger una moneda el coche para en seco; en modo aprendizaje el coche va mas lento. Escritorio: E abre la coleccion; con
-// gafas, el boton COLECCION del menu. Sin coche asignado, el menu vuelve a ser flotante (M lo abre). Todo es local.
+
+// Menus del juego (version VRChat de MenuInicial, la ficha de BaldosaInformacion y AlbumMonedas).
+// Son paneles en el mundo, para que valgan con gafas y en ordenador.
+//
+// menu      "¿Cómo quieres jugar?" -> MODO LUDICO o MODO APRENDIZAJE.
+// ficha     al coger una moneda: nombre, foto, datos y descripcion.
+// coleccion las monedas, 4 por fila y 2 filas: 8 espacios que muestran distintas paginas.
+//
+// La coleccion tiene paginacion: 8 monedas por pagina.
+// Las monedas fisicas del mapa NO se desactivan al cambiar de pagina.
+// Todo es local.
+
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,20 +26,26 @@ public class PanelesBilbao : UdonSharpBehaviour
     public Transform menu;
     public Transform ficha;
     public Transform coleccion;
+
     public float distancia = 1.4f;
     public float bajada = 0.15f;
-    [Tooltip("La ficha: a cuantos metros de los ojos (menos = mas grande)")]
+
+    [Tooltip("La ficha: a cuantos metros de los ojos")]
     public float distanciaFicha = 1.1f;
+
     [Tooltip("Lo rapido que la ficha alcanza la mirada al girar la cabeza")]
     public float suavizadoFicha = 15f;
 
     [Header("Menu pegado detras del coche")]
     public Transform coche;
-    [Tooltip("Donde va el centro del menu, en el coche: x derecha, y arriba (desde el centro del chasis), z adelante")]
+
+    [Tooltip("Donde va el centro del menu, en el coche")]
     public Vector3 sitioEnCoche = new Vector3(0f, 0.55f, -1.9f);
-    [Tooltip("En modo aprendizaje el coche va a esta parte de su velocidad maxima (0.5 = la mitad)")]
+
+    [Tooltip("En modo aprendizaje el coche va a esta parte de su velocidad maxima")]
     public float velocidadAprendizaje = 0.5f;
-    [Tooltip("Latigazo al empezar a derrapar en modo ludico (el de antes, 0.45); en aprendizaje se queda el del coche de Eder")]
+
+    [Tooltip("Latigazo al empezar a derrapar en modo ludico")]
     public float latigazoDerrapeLudico = 0.45f;
 
     [Header("Menu")]
@@ -52,47 +60,75 @@ public class PanelesBilbao : UdonSharpBehaviour
 
     [Header("Coleccion")]
     public Text coleccionCuenta;
+
+    // Estos arrays contienen los espacios visuales del album.
+    // Se pueden dejar 22 referencias, pero solo se utilizan los primeros 8.
     public GameObject[] hueco;
     public RawImage[] huecoImagen;
     public Text[] huecoNombre;
     public GameObject[] huecoBloqueado;
 
-    private int modo;                 // 0 sin elegir, 1 ludico, 2 aprendizaje
+    [Header("Paginacion de la coleccion")]
+    public Text coleccionPagina;
+    public GameObject botonAnterior;
+    public GameObject botonSiguiente;
+
+    private const int MONEDAS_POR_PAGINA = 8;
+    private int paginaActual = 0;
+
+    private int modo;
     private bool[] cogidas;
     private int fichaAbierta = -1;
     private bool volverAColeccion;
 
-    private Transform flotante;           // el panel abierto que va con el jugador
-    private bool anclaCoche;              // true: su sitio se guarda respecto al coche; false: respecto al jugador
+    private Transform flotante;
+    private bool anclaCoche;
     private Vector3 offPos;
     private Quaternion offRot;
-    private Quaternion rotFicha;          // la mirada, suavizada
-    private float velMax0;                // los del coche al empezar
+    private Quaternion rotFicha;
+
+    private float velMax0;
     private float fuerza0;
     private float latigazo0;
 
     void Start()
     {
+        if (monedas == null)
+        {
+            Debug.LogError("PanelesBilbao: no has asignado el array de monedas.");
+            return;
+        }
+
         cogidas = new bool[monedas.Length];
+
         ArcadeCarController a = Arcade();
+
         if (a != null)
         {
             velMax0 = a.maximumSpeed;
             fuerza0 = a.engineForce;
             latigazo0 = a.driftEntryKick;
         }
+
         Cerrar(menu);
         Cerrar(ficha);
         Cerrar(coleccion);
-        if (raizMonedas != null) raizMonedas.SetActive(false);
-        // despues del Start de la contrarreloj (que enciende la salida) y con el jugador ya dentro
+
+        // Importante: esto controla las monedas fisicas del mapa.
+        // No se modifica al cambiar de pagina en la coleccion.
+        if (raizMonedas != null)
+            raizMonedas.SetActive(false);
+
         SendCustomEventDelayedSeconds("Inicio", 1f);
     }
 
     public void Inicio()
     {
         if (modo != 0) return;
-        if (contrarreloj != null) contrarreloj.Activar(false);
+
+        if (contrarreloj != null)
+            contrarreloj.Activar(false);
+
         AbrirMenu();
     }
 
@@ -100,69 +136,111 @@ public class PanelesBilbao : UdonSharpBehaviour
     {
         if (coche == null && Input.GetKeyDown(KeyCode.M))
         {
-            if (Abierto(menu)) CerrarMenu();
-            else AbrirMenu();
+            if (Abierto(menu))
+                CerrarMenu();
+            else
+                AbrirMenu();
         }
+
         if (Input.GetKeyDown(KeyCode.E))
         {
-            if (Abierto(ficha)) CerrarFicha();
-            else if (Abierto(coleccion)) CerrarColeccion();
-            else if (coche != null || !Abierto(menu)) AbrirColeccion();
+            if (Abierto(ficha))
+                CerrarFicha();
+            else if (Abierto(coleccion))
+                CerrarColeccion();
+            else if (coche != null || !Abierto(menu))
+                AbrirColeccion();
+        }
+
+        // Cambiar de pagina con las flechas del teclado.
+        // Solo funcionan mientras la coleccion esta abierta.
+        if (Abierto(coleccion))
+        {
+            if (Input.GetKeyDown(KeyCode.LeftArrow))
+                AnteriorPagina();
+
+            if (Input.GetKeyDown(KeyCode.RightArrow))
+                SiguientePagina();
         }
     }
 
     public override void PostLateUpdate()
     {
-        if (coche != null) PegarAlCoche();
+        if (coche != null)
+            PegarAlCoche();
+
         Seguir();
     }
 
-    // ------------------------------------------------------------------ coche
-    ArcadeCarController Arcade() { return contrarreloj != null ? contrarreloj.coche : null; }
+    // ------------------------------------------------------------
+    // COCHE
+
+    ArcadeCarController Arcade()
+    {
+        return contrarreloj != null ? contrarreloj.coche : null;
+    }
 
     Transform CocheT()
     {
-        if (coche != null) return coche;
+        if (coche != null)
+            return coche;
+
         ArcadeCarController a = Arcade();
+
         return a != null ? a.transform : null;
     }
 
     bool EnElCoche(VRCPlayerApi yo)
     {
         ArcadeCarController a = Arcade();
+
         return a != null && a.syncedDriverPlayerId == yo.playerId;
     }
 
-    // solo el giro horizontal del coche (aunque se incline)
     Quaternion Giro(Transform t)
     {
         Vector3 f = t.forward;
         f.y = 0f;
-        if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+
+        if (f.sqrMagnitude < 0.0001f)
+            f = Vector3.forward;
+
         f.Normalize();
+
         return Quaternion.LookRotation(f, Vector3.up);
     }
 
     void Velocidad(bool lento)
     {
         ArcadeCarController a = Arcade();
-        if (a == null || velMax0 <= 0f) return;
+
+        if (a == null || velMax0 <= 0f)
+            return;
+
         a.maximumSpeed = lento ? velMax0 * velocidadAprendizaje : velMax0;
-        a.engineForce = lento ? fuerza0 * Mathf.Lerp(velocidadAprendizaje, 1f, 0.4f) : fuerza0;
+
+        a.engineForce = lento
+            ? fuerza0 * Mathf.Lerp(velocidadAprendizaje, 1f, 0.4f)
+            : fuerza0;
+
         a.driftEntryKick = lento ? latigazo0 : latigazoDerrapeLudico;
     }
 
-    // ------------------------------------------------------------------ colocar los paneles
-    // al abrirse se ponen delante de la cabeza y se guarda donde quedan respecto al jugador (o al coche si va en el);
-    // cada frame se vuelven a poner ahi, asi van a la vez que el jugador en vez de quedarse atras y saltar
+    // ------------------------------------------------------------
+    // COLOCAR LOS PANELES
+
     void Guardar(Transform p, VRCPlayerApi yo)
     {
         flotante = p;
+
         Transform c = CocheT();
+
         anclaCoche = c != null && EnElCoche(yo);
+
         if (anclaCoche)
         {
             Quaternion inv = Quaternion.Inverse(Giro(c));
+
             offPos = inv * (p.position - c.position);
             offRot = inv * p.rotation;
         }
@@ -175,28 +253,48 @@ public class PanelesBilbao : UdonSharpBehaviour
 
     void Seguir()
     {
-        if (flotante == null) return;
+        if (flotante == null)
+            return;
+
         if (!flotante.gameObject.activeSelf)
         {
             flotante = null;
             return;
         }
+
         VRCPlayerApi yo = Networking.LocalPlayer;
-        if (yo == null) return;
+
+        if (yo == null)
+            return;
+
         if (flotante == ficha)
         {
-            // pegada a la mirada: va con la cabeza sin retraso y gira con ella un pelin suavizado
-            VRCPlayerApi.TrackingData t = yo.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
-            rotFicha = Quaternion.Slerp(rotFicha, t.rotation, 1f - Mathf.Exp(-suavizadoFicha * Time.deltaTime));
-            ficha.position = t.position + rotFicha * new Vector3(0f, 0f, distanciaFicha);
+            VRCPlayerApi.TrackingData t =
+                yo.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+
+            rotFicha = Quaternion.Slerp(
+                rotFicha,
+                t.rotation,
+                1f - Mathf.Exp(-suavizadoFicha * Time.deltaTime)
+            );
+
+            ficha.position =
+                t.position + rotFicha * new Vector3(0f, 0f, distanciaFicha);
+
             ficha.rotation = rotFicha;
+
             return;
         }
+
         Transform c = CocheT();
-        if ((c != null && EnElCoche(yo)) != anclaCoche) Guardar(flotante, yo);   // ha subido o bajado del coche
+
+        if ((c != null && EnElCoche(yo)) != anclaCoche)
+            Guardar(flotante, yo);
+
         if (anclaCoche)
         {
             Quaternion g = Giro(c);
+
             flotante.position = c.position + g * offPos;
             flotante.rotation = g * offRot;
         }
@@ -209,86 +307,138 @@ public class PanelesBilbao : UdonSharpBehaviour
 
     void Colocar(Transform p)
     {
-        if (p == null) return;
+        if (p == null)
+            return;
+
         VRCPlayerApi yo = Networking.LocalPlayer;
+
         if (yo != null)
         {
-            VRCPlayerApi.TrackingData t = yo.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+            VRCPlayerApi.TrackingData t =
+                yo.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+
             Vector3 f = t.rotation * Vector3.forward;
             f.y = 0f;
-            if (f.sqrMagnitude < 0.0001f) f = Vector3.forward;
+
+            if (f.sqrMagnitude < 0.0001f)
+                f = Vector3.forward;
+
             f.Normalize();
+
             if (p == ficha)
             {
                 rotFicha = t.rotation;
-                p.position = t.position + rotFicha * new Vector3(0f, 0f, distanciaFicha);
+
+                p.position =
+                    t.position + rotFicha * new Vector3(0f, 0f, distanciaFicha);
+
                 p.rotation = rotFicha;
                 flotante = p;
             }
             else
             {
-                p.position = t.position + f * distancia + Vector3.down * bajada;
+                p.position =
+                    t.position + f * distancia + Vector3.down * bajada;
+
                 p.rotation = Quaternion.LookRotation(f, Vector3.up);
+
                 Guardar(p, yo);
             }
         }
+
         p.gameObject.SetActive(true);
     }
 
-    // el menu detras del coche, de pie aunque el coche se incline, mirando hacia donde mira el coche
-    // (o la coleccion, que ocupa su sitio mientras esta abierta)
     void PegarAlCoche()
     {
         Transform p = Abierto(coleccion) ? coleccion : menu;
-        if (p == null || !p.gameObject.activeSelf) return;
+
+        if (p == null || !p.gameObject.activeSelf)
+            return;
+
         Quaternion giro = Giro(coche);
+
         p.position = coche.position + giro * sitioEnCoche;
         p.rotation = giro;
     }
 
-    bool Abierto(Transform p) { return p != null && p.gameObject.activeSelf; }
+    bool Abierto(Transform p)
+    {
+        return p != null && p.gameObject.activeSelf;
+    }
 
-    void Cerrar(Transform p) { if (p != null) p.gameObject.SetActive(false); }
+    void Cerrar(Transform p)
+    {
+        if (p != null)
+            p.gameObject.SetActive(false);
+    }
 
-    // ------------------------------------------------------------------ menu
+    // ------------------------------------------------------------
+    // MENU
+
     public void AbrirMenu()
     {
         Cerrar(coleccion);
         Cerrar(ficha);
+
         fichaAbierta = -1;
         volverAColeccion = false;
+
         Pie();
-        if (menuCerrar != null) menuCerrar.SetActive(coche == null && modo != 0);
+
+        if (menuCerrar != null)
+            menuCerrar.SetActive(coche == null && modo != 0);
+
         if (coche != null)
         {
             menu.gameObject.SetActive(true);
             PegarAlCoche();
         }
-        else Colocar(menu);
+        else
+        {
+            Colocar(menu);
+        }
     }
 
     void Pie()
     {
-        if (menuPie == null) return;
+        if (menuPie == null)
+            return;
+
         if (coche != null)
-            menuPie.text = (modo == 0 ? "Elige un modo" : (modo == 1 ? "Ahora: <b>MODO LÚDICO</b>" : "Ahora: <b>MODO APRENDIZAJE</b>")) +
-                           " · Este menú va siempre detrás del coche: vuelve aquí para cambiar\nEn ordenador, E abre tu colección de monedas";
+        {
+            menuPie.text =
+                (modo == 0
+                    ? "Elige un modo"
+                    : (modo == 1
+                        ? "Ahora: <b>MODO LÚDICO</b>"
+                        : "Ahora: <b>MODO APRENDIZAJE</b>"))
+                + " · Este menú va siempre detrás del coche: vuelve aquí para cambiar\n"
+                + "En ordenador, E abre tu colección de monedas";
+        }
         else
+        {
             menuPie.text = modo == 0
                 ? "En ordenador: M vuelve a este menú · E abre tu colección de monedas"
                 : "Elige el mismo modo para seguir donde estabas · M: este menú · E: colección";
+        }
     }
 
     public void CerrarMenu()
     {
-        if (coche != null) return;         // pegado al coche: siempre a la vista
-        if (modo != 0) Cerrar(menu);       // la primera vez hay que elegir
+        if (coche != null)
+            return;
+
+        if (modo != 0)
+            Cerrar(menu);
     }
 
     void QuitarMenu()
     {
-        if (coche == null) Cerrar(menu);
-        else Pie();
+        if (coche == null)
+            Cerrar(menu);
+        else
+            Pie();
     }
 
     public void Ludico()
@@ -296,10 +446,16 @@ public class PanelesBilbao : UdonSharpBehaviour
         if (modo != 1)
         {
             modo = 1;
-            if (contrarreloj != null) contrarreloj.Activar(true);
+
+            if (contrarreloj != null)
+                contrarreloj.Activar(true);
+
             Velocidad(false);
-            if (raizMonedas != null) raizMonedas.SetActive(false);
+
+            if (raizMonedas != null)
+                raizMonedas.SetActive(false);
         }
+
         QuitarMenu();
     }
 
@@ -308,27 +464,43 @@ public class PanelesBilbao : UdonSharpBehaviour
         if (modo != 2)
         {
             modo = 2;
-            if (contrarreloj != null) contrarreloj.Activar(false);
-            if (raizMonedas != null) raizMonedas.SetActive(true);
+
+            if (contrarreloj != null)
+                contrarreloj.Activar(false);
+
+            // Activa las monedas fisicas del mapa.
+            if (raizMonedas != null)
+                raizMonedas.SetActive(true);
+
             Velocidad(true);
         }
+
         QuitarMenu();
     }
 
-    // ------------------------------------------------------------------ ficha
+    // ------------------------------------------------------------
+    // FICHA
+
     public void MonedaCogida(MonedaInformacion m)
     {
-        // el coche para en seco (si lo conduce este jugador)
         ArcadeCarController a = Arcade();
         VRCPlayerApi yo = Networking.LocalPlayer;
-        if (a != null && yo != null && a.syncedDriverPlayerId == yo.playerId) a.Frenar();
+
+        if (a != null && yo != null &&
+            a.syncedDriverPlayerId == yo.playerId)
+        {
+            a.Frenar();
+        }
+
         for (int i = 0; i < monedas.Length; i++)
         {
             if (monedas[i] == m)
             {
                 cogidas[i] = true;
                 volverAColeccion = false;
+
                 VerFicha(i);
+
                 return;
             }
         }
@@ -336,29 +508,51 @@ public class PanelesBilbao : UdonSharpBehaviour
 
     void VerFicha(int i)
     {
+        if (i < 0 || i >= monedas.Length)
+            return;
+
         MonedaInformacion m = monedas[i];
+
+        if (m == null)
+            return;
+
         fichaAbierta = i;
-        if (fichaTitulo != null) fichaTitulo.text = m.nombreLugar;
+
+        if (fichaTitulo != null)
+            fichaTitulo.text = m.nombreLugar;
+
         if (fichaDatos != null)
-            fichaDatos.text = "<b>Ubicación:</b> " + m.ubicacion + "\n<b>Año:</b> " + m.anio + "\n<b>Arquitecto:</b> " + m.arquitecto;
-        if (fichaDescripcion != null) fichaDescripcion.text = m.descripcion;
+        {
+            fichaDatos.text =
+                "<b>Ubicación:</b> " + m.ubicacion +
+                "\n<b>Año:</b> " + m.anio +
+                "\n<b>Arquitecto:</b> " + m.arquitecto;
+        }
+
+        if (fichaDescripcion != null)
+            fichaDescripcion.text = m.descripcion;
+
         if (fichaImagen != null)
         {
             fichaImagen.texture = m.imagen;
             Encajar(fichaImagen, m.imagen);
         }
+
         if (coche == null)
         {
             Cerrar(menu);
             Cerrar(coleccion);
         }
+
         Colocar(ficha);
     }
 
     public void CerrarFicha()
     {
         fichaAbierta = -1;
+
         Cerrar(ficha);
+
         if (volverAColeccion)
         {
             volverAColeccion = false;
@@ -366,32 +560,25 @@ public class PanelesBilbao : UdonSharpBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ coleccion
+    // ------------------------------------------------------------
+    // COLECCION Y PAGINACION
+
     public void AbrirColeccion()
     {
-        int n = 0;
-        for (int i = 0; i < hueco.Length; i++)
-        {
-            bool hay = i < monedas.Length;
-            hueco[i].SetActive(hay);
-            if (!hay) continue;
-            bool c = cogidas[i];
-            if (c) n++;
-            huecoImagen[i].texture = monedas[i].imagen;
-            Recortar(huecoImagen[i], monedas[i].imagen, 1.33f);
-            huecoImagen[i].color = c ? Color.white : Color.black;
-            huecoNombre[i].text = monedas[i].nombreLugar;
-            huecoNombre[i].color = c ? Color.white : new Color(0.6f, 0.6f, 0.6f);
-            huecoBloqueado[i].SetActive(!c);
-        }
-        if (coleccionCuenta != null) coleccionCuenta.text = "Encontradas: " + n + " / " + monedas.Length;
+        // Actualiza las 8 casillas de la pagina actual.
+        ActualizarColeccion();
+
         Cerrar(ficha);
+
         if (coche != null)
         {
-            // en el sitio del menu, detras del coche: el menu se quita mientras tanto
             Cerrar(menu);
-            if (flotante == coleccion) flotante = null;
+
+            if (flotante == coleccion)
+                flotante = null;
+
             coleccion.gameObject.SetActive(true);
+
             PegarAlCoche();
         }
         else
@@ -401,17 +588,169 @@ public class PanelesBilbao : UdonSharpBehaviour
         }
     }
 
+    void ActualizarColeccion()
+    {
+        if (monedas == null || cogidas == null)
+            return;
+
+        int encontradas = 0;
+
+        // Cuenta TODAS las monedas encontradas, no solo las de esta pagina.
+        for (int i = 0; i < monedas.Length; i++)
+        {
+            if (cogidas[i])
+                encontradas++;
+        }
+
+        int totalPaginas = Mathf.Max(
+            1,
+            Mathf.CeilToInt((float)monedas.Length / MONEDAS_POR_PAGINA)
+        );
+
+        paginaActual = Mathf.Clamp(paginaActual, 0, totalPaginas - 1);
+
+        int inicio = paginaActual * MONEDAS_POR_PAGINA;
+
+        // Solo se utilizan los primeros 8 espacios visuales.
+        int espacios = hueco != null
+            ? Mathf.Min(MONEDAS_POR_PAGINA, hueco.Length)
+            : 0;
+
+        for (int i = 0; i < espacios; i++)
+        {
+            int indiceMoneda = inicio + i;
+
+            bool hayMoneda = indiceMoneda < monedas.Length;
+
+            if (hueco[i] != null)
+                hueco[i].SetActive(hayMoneda);
+
+            if (!hayMoneda)
+                continue;
+
+            MonedaInformacion m = monedas[indiceMoneda];
+
+            if (m == null)
+                continue;
+
+            bool encontrada = cogidas[indiceMoneda];
+
+            if (huecoImagen != null && i < huecoImagen.Length &&
+                huecoImagen[i] != null)
+            {
+                huecoImagen[i].texture = m.imagen;
+
+                Recortar(huecoImagen[i], m.imagen, 1.33f);
+
+                huecoImagen[i].color =
+                    encontrada ? Color.white : Color.black;
+            }
+
+            if (huecoNombre != null && i < huecoNombre.Length &&
+                huecoNombre[i] != null)
+            {
+                huecoNombre[i].text = m.nombreLugar;
+
+                huecoNombre[i].color = encontrada
+                    ? Color.white
+                    : new Color(0.6f, 0.6f, 0.6f);
+            }
+
+            if (huecoBloqueado != null &&
+                i < huecoBloqueado.Length &&
+                huecoBloqueado[i] != null)
+            {
+                huecoBloqueado[i].SetActive(!encontrada);
+            }
+        }
+
+        // Si hay 22 objetos en el array, oculta los espacios sobrantes.
+        // Esto NO afecta a las monedas fisicas del mapa.
+        if (hueco != null)
+        {
+            for (int i = MONEDAS_POR_PAGINA; i < hueco.Length; i++)
+            {
+                if (hueco[i] != null)
+                    hueco[i].SetActive(false);
+            }
+        }
+
+        // Contador global de monedas encontradas.
+        if (coleccionCuenta != null)
+        {
+            coleccionCuenta.text =
+                "Encontradas: " + encontradas + " / " + monedas.Length;
+        }
+
+        // Texto de pagina.
+        if (coleccionPagina != null)
+        {
+            coleccionPagina.text =
+                "Página " + (paginaActual + 1) + " / " + totalPaginas;
+        }
+
+        // Boton anterior: solo aparece si no estamos en la primera pagina.
+        if (botonAnterior != null)
+            botonAnterior.SetActive(paginaActual > 0);
+
+        // Boton siguiente: solo aparece si quedan mas paginas.
+        if (botonSiguiente != null)
+            botonSiguiente.SetActive(paginaActual < totalPaginas - 1);
+    }
+
+    public void SiguientePagina()
+    {
+        if (monedas == null)
+            return;
+
+        int totalPaginas = Mathf.Max(
+            1,
+            Mathf.CeilToInt((float)monedas.Length / MONEDAS_POR_PAGINA)
+        );
+
+        if (paginaActual < totalPaginas - 1)
+        {
+            paginaActual++;
+            ActualizarColeccion();
+        }
+    }
+
+    public void AnteriorPagina()
+    {
+        if (paginaActual > 0)
+        {
+            paginaActual--;
+            ActualizarColeccion();
+        }
+    }
+
     public void CerrarColeccion()
     {
         Cerrar(coleccion);
-        if (coche != null) AbrirMenu();    // vuelve el selector de modos
+
+        if (coche != null)
+            AbrirMenu();
     }
+
+    // ------------------------------------------------------------
+    // BOTONES DE LAS 8 CASILLAS VISIBLES
 
     void Hueco(int i)
     {
-        if (i >= monedas.Length || !cogidas[i]) return;
+        if (i < 0 || i >= MONEDAS_POR_PAGINA)
+            return;
+
+        int indiceReal = paginaActual * MONEDAS_POR_PAGINA + i;
+
+        if (indiceReal >= monedas.Length)
+            return;
+
+        if (!cogidas[indiceReal])
+            return;
+
         volverAColeccion = true;
-        VerFicha(i);
+
+        VerFicha(indiceReal);
     }
 
     public void Hueco0() { Hueco(0); }
@@ -422,6 +761,9 @@ public class PanelesBilbao : UdonSharpBehaviour
     public void Hueco5() { Hueco(5); }
     public void Hueco6() { Hueco(6); }
     public void Hueco7() { Hueco(7); }
+
+    // Se conservan por compatibilidad con los botones antiguos.
+    // La coleccion paginada utiliza solamente Hueco0 a Hueco7.
     public void Hueco8() { Hueco(8); }
     public void Hueco9() { Hueco(9); }
     public void Hueco10() { Hueco(10); }
@@ -436,40 +778,73 @@ public class PanelesBilbao : UdonSharpBehaviour
     public void Hueco19() { Hueco(19); }
     public void Hueco20() { Hueco(20); }
     public void Hueco21() { Hueco(21); }
-    public void Hueco22() { Hueco(22); }
-    public void Hueco23() { Hueco(23); }
 
+    // ------------------------------------------------------------
+    // IMAGENES
 
-    // la foto entera dentro de su hueco, sin recortar ni deformar (si no casa, queda fondo arriba y abajo o a los lados)
+    // La foto entera dentro de su hueco, sin deformarla.
     void Encajar(RawImage img, Texture t)
     {
-        if (img == null || t == null) return;
+        if (img == null || t == null)
+            return;
+
         img.uvRect = new Rect(0f, 0f, 1f, 1f);
+
         RectTransform rt = img.GetComponent<RectTransform>();
         RectTransform padre = rt.parent.GetComponent<RectTransform>();
-        if (padre == null) return;
-        float W = padre.rect.width * (rt.anchorMax.x - rt.anchorMin.x);
-        float H = padre.rect.height * (rt.anchorMax.y - rt.anchorMin.y);
+
+        if (padre == null)
+            return;
+
+        float W = padre.rect.width *
+            (rt.anchorMax.x - rt.anchorMin.x);
+
+        float H = padre.rect.height *
+            (rt.anchorMax.y - rt.anchorMin.y);
+
         float a = (float)t.width / Mathf.Max(1, t.height);
-        float w = W, h = W / a;
-        if (h > H) { h = H; w = H * a; }
+
+        float w = W;
+        float h = W / a;
+
+        if (h > H)
+        {
+            h = H;
+            w = H * a;
+        }
+
         rt.sizeDelta = new Vector2(w - W, h - H);
     }
 
-    // la foto llena el hueco sin deformarse (se recorta lo que sobra): miniaturas de la coleccion
+    // La foto llena el hueco sin deformarse.
     void Recortar(RawImage img, Texture t, float aspectoHueco)
     {
-        if (img == null || t == null) return;
+        if (img == null || t == null)
+            return;
+
         float a = (float)t.width / Mathf.Max(1, t.height);
+
         if (a > aspectoHueco)
         {
             float w = aspectoHueco / a;
-            img.uvRect = new Rect((1f - w) * 0.5f, 0f, w, 1f);
+
+            img.uvRect = new Rect(
+                (1f - w) * 0.5f,
+                0f,
+                w,
+                1f
+            );
         }
         else
         {
             float h = a / aspectoHueco;
-            img.uvRect = new Rect(0f, (1f - h) * 0.5f, 1f, h);
+
+            img.uvRect = new Rect(
+                0f,
+                (1f - h) * 0.5f,
+                1f,
+                h
+            );
         }
     }
 }
