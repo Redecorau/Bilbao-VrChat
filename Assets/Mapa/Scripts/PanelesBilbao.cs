@@ -422,6 +422,23 @@ public class PanelesBilbao : UdonSharpBehaviour
     public void Hueco5() { Hueco(5); }
     public void Hueco6() { Hueco(6); }
     public void Hueco7() { Hueco(7); }
+    public void Hueco8() { Hueco(8); }
+    public void Hueco9() { Hueco(9); }
+    public void Hueco10() { Hueco(10); }
+    public void Hueco11() { Hueco(11); }
+    public void Hueco12() { Hueco(12); }
+    public void Hueco13() { Hueco(13); }
+    public void Hueco14() { Hueco(14); }
+    public void Hueco15() { Hueco(15); }
+    public void Hueco16() { Hueco(16); }
+    public void Hueco17() { Hueco(17); }
+    public void Hueco18() { Hueco(18); }
+    public void Hueco19() { Hueco(19); }
+    public void Hueco20() { Hueco(20); }
+    public void Hueco21() { Hueco(21); }
+    public void Hueco22() { Hueco(22); }
+    public void Hueco23() { Hueco(23); }
+
 
     // la foto entera dentro de su hueco, sin recortar ni deformar (si no casa, queda fondo arriba y abajo o a los lados)
     void Encajar(RawImage img, Texture t)
